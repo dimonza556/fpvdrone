@@ -6,7 +6,12 @@ import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
 
 public class DroneItem extends Item {
-    public DroneItem(Settings settings) { super(settings); }
+    private final int kind;
+
+    public DroneItem(Settings settings, int kind) {
+        super(settings);
+        this.kind = kind;
+    }
 
     @Override
     public ActionResult useOnBlock(ItemUsageContext ctx) {
@@ -19,6 +24,7 @@ public class DroneItem extends Item {
             drone.refreshPositionAndAngles(pos.getX() + 0.5, pos.getY() + 0.1, pos.getZ() + 0.5,
                     player.getYaw(), 0);
             drone.setOwner(player.getUuid());
+            drone.setKind(kind);
             world.spawnEntity(drone);
             ctx.getStack().decrement(1);
         }

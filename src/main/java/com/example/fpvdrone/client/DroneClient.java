@@ -3,6 +3,7 @@ package com.example.fpvdrone.client;
 import com.example.fpvdrone.DroneEntity;
 import com.example.fpvdrone.DroneMod;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -17,6 +18,8 @@ import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.util.math.MathHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import org.lwjgl.glfw.GLFW;
+import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
+import net.minecraft.client.render.RenderLayer;
 
 public class DroneClient implements ClientModInitializer {
     public static DroneEntity drone; // null = не летим
@@ -24,9 +27,16 @@ public class DroneClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        BlockRenderLayerMap.INSTANCE.putBlock(DroneMod.GATE, RenderLayer.getCutout());
+        KeyBinding acroKey = bind("acro", GLFW.GLFW_KEY_V), rollKey = bind("roll", GLFW.GLFW_KEY_Z),
+                flipKey = bind("flip", GLFW.GLFW_KEY_X);
         EntityRendererRegistry.register(DroneMod.DRONE_ENTITY, DroneRenderer::new);
         KeyBinding key = KeyBindingHelper.registerKeyBinding(
                 new KeyBinding("key.fpvdrone.toggle", GLFW.GLFW_KEY_R, "key.categories.gameplay"));
+
+        ClientEntityEvents.ENTITY_LOAD.register((entity, world) -> {
+            if (entity instanceof DroneEntity d) MinecraftClient.getInstance().getSoundManager().play(new DroneSound(d));
+        });
 
         ClientPlayNetworking.registerGlobalReceiver(DroneMod.CAMERA, (client, handler, buf, sender) -> {
             int id = buf.readInt();
@@ -48,6 +58,7 @@ public class DroneClient implements ClientModInitializer {
                 return;
             }
             DroneHud.tick(client, drone);
+            DroneTricks.tick(client, drone, acroKey, rollKey, flipKey);
             var o = client.options;
             // во время полёта не бьём и ничего не используем
             while (o.attackKey.wasPressed()) {}
@@ -62,6 +73,7 @@ public class DroneClient implements ClientModInitializer {
             out.writeFloat(axis(o.jumpKey, o.sneakKey));
             out.writeFloat(drone.getYaw());
             out.writeFloat(drone.getPitch());
+            out.writeBoolean(DroneTricks.acro);
             ClientPlayNetworking.send(DroneMod.INPUT, out);
         });
 
@@ -85,6 +97,11 @@ public class DroneClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> stop(client)));
     }
 
+    private static KeyBinding bind(String name, int code) {
+        return KeyBindingHelper.registerKeyBinding(
+                new KeyBinding("key.fpvdrone." + name, code, "key.categories.gameplay"));
+    }
+
     private static float axis(KeyBinding plus, KeyBinding minus) {
         return (plus.isPressed() ? 1 : 0) - (minus.isPressed() ? 1 : 0);
     }
@@ -92,6 +109,7 @@ public class DroneClient implements ClientModInitializer {
     private static void start(MinecraftClient client, DroneEntity d) {
         drone = d;
         DroneHud.reset(d);
+        DroneTricks.reset();
         d.piloted = true;
         oldPerspective = client.options.getPerspective();
         client.options.setPerspective(Perspective.FIRST_PERSON);

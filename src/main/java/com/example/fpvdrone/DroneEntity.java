@@ -12,11 +12,31 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import net.minecraft.entity.data.*;
+import net.minecraft.inventory.SimpleInventory;
+import net.minecraft.screen.GenericContainerScreenHandler;
+import net.minecraft.screen.SimpleNamedScreenHandlerFactory;
+import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
+import net.minecraft.util.ItemScatterer;
+
 import java.util.UUID;
 
 public class DroneEntity extends Entity {
     private static final double ACCEL = 0.04;      // тяга: максимум около 1 блока за тик
     private static final double CRASH_SPEED = 0.3; // удар сильнее этого = взрыв (6 блоков/сек)
+
+    // 0 обычный, 1 гоночный, 2 грузовой, 3 разведчик
+    private static final TrackedData<Integer> KIND =
+            DataTracker.registerData(DroneEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private final SimpleInventory cargo = new SimpleInventory(27);
+    public boolean acro;
+
+    public int kind() { return dataTracker.get(KIND); }
+    public void setKind(int k) { dataTracker.set(KIND, k); }
+    public double range() { return kind() == 3 ? 120 : DroneMod.RANGE; }
+    private double accel() { return new double[]{ACCEL, 0.055, 0.025, ACCEL}[kind()]; }
 
     private UUID owner;
     private float forward, strafe, up;
@@ -60,14 +80,19 @@ public class DroneEntity extends Entity {
         // Инерция: тяга только добавляется к скорости, поворот не меняет направление полёта
         float rad = getYaw() * MathHelper.RADIANS_PER_DEGREE;
         double sin = MathHelper.sin(rad), cos = MathHelper.cos(rad);
-        Vec3d thrust = new Vec3d(strafe * cos - forward * sin, up, forward * cos + strafe * sin);
+        // в акро тяга идёт туда, куда смотрит камера, и действует гравитация
+        float tilt = acro && flying ? getPitch() * MathHelper.RADIANS_PER_DEGREE : 0;
+        double flat = forward * MathHelper.cos(tilt);
+        Vec3d thrust = new Vec3d(strafe * cos - flat * sin, up - forward * MathHelper.sin(tilt),
+                flat * cos + strafe * sin);
         if (thrust.lengthSquared() > 1) thrust = thrust.normalize();
-        Vec3d v = getVelocity().multiply(flying ? 0.96 : 0.8).add(thrust.multiply(ACCEL));
+        Vec3d v = getVelocity().multiply(flying ? 0.96 : 0.8).add(thrust.multiply(accel()));
+        if (acro && flying) v = v.add(0, -0.015, 0);
 
         PlayerEntity p = owner == null ? null : getWorld().getPlayerByUuid(owner);
         if (p != null) {
             double next = getPos().add(v).distanceTo(p.getPos());
-            if (next > DroneMod.RANGE && next > distanceTo(p)) v = Vec3d.ZERO;
+            if (next > range() && next > distanceTo(p)) v = Vec3d.ZERO;
         }
 
         // Моб на пути: взрыв
@@ -90,6 +115,7 @@ public class DroneEntity extends Entity {
 
     private void explode() {
         getWorld().createExplosion(this, getX(), getY(), getZ(), 3.0f, World.ExplosionSourceType.TNT);
+        ItemScatterer.spawn(getWorld(), this, cargo);
         discard();
     }
 
@@ -109,7 +135,8 @@ public class DroneEntity extends Entity {
     public boolean damage(DamageSource source, float amount) {
         if (!getWorld().isClient && !isRemoved()
                 && source.getAttacker() instanceof PlayerEntity p && isOwner(p)) {
-            dropItem(DroneMod.DRONE);
+            dropItem(DroneMod.drone(kind()));
+            ItemScatterer.spawn(getWorld(), this, cargo);
             discard();
             return true;
         }
@@ -120,16 +147,30 @@ public class DroneEntity extends Entity {
     protected float getEyeHeight(EntityPose pose, EntityDimensions dimensions) { return 0.2f; }
 
     @Override
-    protected void initDataTracker() {}
+    protected void initDataTracker() { dataTracker.startTracking(KIND, 0); }
+
+    // правый клик по грузовому дрону открывает сундук
+    @Override
+    public ActionResult interact(PlayerEntity player, Hand hand) {
+        if (kind() != 2 || !isOwner(player)) return ActionResult.PASS;
+        if (!getWorld().isClient) player.openHandledScreen(new SimpleNamedScreenHandlerFactory(
+                (id, inv, p) -> GenericContainerScreenHandler.createGeneric9x3(id, inv, cargo),
+                Text.translatable("entity.fpvdrone.drone")));
+        return ActionResult.success(getWorld().isClient);
+    }
 
     @Override
     protected void readCustomDataFromNbt(NbtCompound nbt) {
         if (nbt.containsUuid("Owner")) owner = nbt.getUuid("Owner");
+        setKind(MathHelper.clamp(nbt.getInt("Kind"), 0, 3));
+        cargo.readNbtList(nbt.getList("Cargo", 10));
     }
 
     @Override
     protected void writeCustomDataToNbt(NbtCompound nbt) {
         if (owner != null) nbt.putUuid("Owner", owner);
+        nbt.putInt("Kind", kind());
+        nbt.put("Cargo", cargo.toNbtList());
     }
 
     @Override

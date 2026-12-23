@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shapeless", "ingredients": [{"item": "minecraft:glowstone_dust"}, {"item": "minecraft:iron_ingot"}], "result": {"item": "fpvdrone:gate", "count": 4}}

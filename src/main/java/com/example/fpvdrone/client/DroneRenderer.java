@@ -28,8 +28,9 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
         m.translate(0, 0.15, 0);
         m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
         m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90)); // кладём плашмя
-        m.scale(1.4f, 1.4f, 1.4f);
-        items.renderItem(new ItemStack(DroneMod.DRONE), ModelTransformationMode.FIXED, light,
+        float k = new float[]{1.4f, 1f, 2f, 1.4f}[e.kind()];
+        m.scale(k, k, k);
+        items.renderItem(new ItemStack(DroneMod.drone(e.kind())), ModelTransformationMode.FIXED, light,
                 OverlayTexture.DEFAULT_UV, m, v, e.getWorld(), e.getId());
         m.pop();
         super.render(e, yaw, delta, m, v, light);

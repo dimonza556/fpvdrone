@@ -37,7 +37,7 @@ public class DroneHud {
             return;
         }
         double dist = drone.distanceTo(mc.player);
-        float bad = (float) Math.min(1, dist / DroneMod.RANGE);
+        float bad = (float) Math.min(1, dist / drone.range());
         noise(ctx, w, h, bad * bad);
 
         // лопасти
@@ -87,6 +87,8 @@ public class DroneHud {
         text(ctx, String.format(Locale.ROOT, "ALT %.0f", drone.getY() - mc.player.getY()), w - 90, h * 82 / 100);
         text(ctx, String.format(Locale.ROOT, "SIG %.0f%%", 100 - bad * 99), w - 100, 8);
         text(ctx, String.format(Locale.ROOT, "%.0f m", dist), 6, 8);
+        text(ctx, DroneTricks.acro ? "ACRO" : "STAB", 6, 24);
+        text(ctx, DroneTricks.race(), w / 2 - 70, 8);
     }
 
     private static void text(DrawContext ctx, String s, int x, int y) {
