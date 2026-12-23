@@ -1,0 +1,99 @@
+package com.example.fpvdrone.client;
+
+import com.example.fpvdrone.DroneEntity;
+import com.example.fpvdrone.DroneMod;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.option.Perspective;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
+
+public class DroneClient implements ClientModInitializer {
+    public static DroneEntity drone; // null = не летим
+    private static Perspective oldPerspective;
+
+    @Override
+    public void onInitializeClient() {
+        EntityRendererRegistry.register(DroneMod.DRONE_ENTITY, DroneRenderer::new);
+        KeyBinding key = KeyBindingHelper.registerKeyBinding(
+                new KeyBinding("key.fpvdrone.toggle", GLFW.GLFW_KEY_R, "key.categories.gameplay"));
+
+        ClientPlayNetworking.registerGlobalReceiver(DroneMod.CAMERA, (client, handler, buf, sender) -> {
+            int id = buf.readInt();
+            client.execute(() -> {
+                if (client.world != null && client.world.getEntityById(id) instanceof DroneEntity d) start(client, d);
+            });
+        });
+
+        ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            while (key.wasPressed()) {
+                if (drone != null) stop(client);
+                else if (client.player != null) ClientPlayNetworking.send(DroneMod.TOGGLE, PacketByteBufs.create());
+            }
+            if (drone == null) return;
+            var p = client.player;
+            if (p == null || !p.isAlive() || drone.isRemoved() || drone.getWorld() != p.getWorld()
+                    || !p.getEquippedStack(EquipmentSlot.HEAD).isOf(DroneMod.HELMET)) {
+                stop(client);
+                return;
+            }
+            var o = client.options;
+            // во время полёта не бьём и ничего не используем
+            while (o.attackKey.wasPressed()) {}
+            while (o.useKey.wasPressed()) {}
+            o.attackKey.setPressed(false);
+            o.useKey.setPressed(false);
+
+            var out = PacketByteBufs.create();
+            out.writeInt(drone.getId());
+            out.writeFloat(axis(o.forwardKey, o.backKey));
+            out.writeFloat(axis(o.leftKey, o.rightKey));
+            out.writeFloat(axis(o.jumpKey, o.sneakKey));
+            out.writeFloat(drone.getYaw());
+            out.writeFloat(drone.getPitch());
+            ClientPlayNetworking.send(DroneMod.INPUT, out);
+        });
+
+        HudRenderCallback.EVENT.register((ctx, delta) -> {
+            var client = MinecraftClient.getInstance();
+            if (drone == null || client.player == null) return;
+            ctx.drawTextWithShadow(client.textRenderer, Text.literal(String.format(
+                    "● FPV   Y: %.0f   %.0f / %.0f m", drone.getY(),
+                    drone.distanceTo(client.player), DroneMod.RANGE)), 10, 10, 0x55FF55);
+        });
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> stop(client)));
+    }
+
+    private static float axis(KeyBinding plus, KeyBinding minus) {
+        return (plus.isPressed() ? 1 : 0) - (minus.isPressed() ? 1 : 0);
+    }
+
+    private static void start(MinecraftClient client, DroneEntity d) {
+        drone = d;
+        d.piloted = true;
+        oldPerspective = client.options.getPerspective();
+        client.options.setPerspective(Perspective.FIRST_PERSON);
+        client.player.forwardSpeed = 0;
+        client.player.sidewaysSpeed = 0;
+        client.player.setJumping(false);
+        client.setCameraEntity(d);
+    }
+
+    private static void stop(MinecraftClient client) {
+        if (drone == null) return;
+        drone.piloted = false;
+        drone = null;
+        client.options.setPerspective(oldPerspective);
+        if (client.player != null) client.setCameraEntity(client.player);
+    }
+}

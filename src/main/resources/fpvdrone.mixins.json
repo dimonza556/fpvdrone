@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "com.example.fpvdrone.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["LookMixin", "InputMixin", "HandMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
