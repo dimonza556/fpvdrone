@@ -14,7 +14,8 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.option.Perspective;
 import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.text.Text;
+import net.minecraft.util.math.MathHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import org.lwjgl.glfw.GLFW;
 
 public class DroneClient implements ClientModInitializer {
@@ -46,6 +47,7 @@ public class DroneClient implements ClientModInitializer {
                 stop(client);
                 return;
             }
+            DroneHud.tick(client, drone);
             var o = client.options;
             // во время полёта не бьём и ничего не используем
             while (o.attackKey.wasPressed()) {}
@@ -63,12 +65,21 @@ public class DroneClient implements ClientModInitializer {
             ClientPlayNetworking.send(DroneMod.INPUT, out);
         });
 
-        HudRenderCallback.EVENT.register((ctx, delta) -> {
-            var client = MinecraftClient.getInstance();
-            if (drone == null || client.player == null) return;
-            ctx.drawTextWithShadow(client.textRenderer, Text.literal(String.format(
-                    "● FPV   Y: %.0f   %.0f / %.0f m", drone.getY(),
-                    drone.distanceTo(client.player), DroneMod.RANGE)), 10, 10, 0x55FF55);
+        HudRenderCallback.EVENT.register((ctx, delta) -> DroneHud.render(ctx));
+
+        // Показываем своего персонажа со стороны
+        WorldRenderEvents.AFTER_ENTITIES.register(w -> {
+            var mc = MinecraftClient.getInstance();
+            var p = mc.player;
+            if (drone == null || p == null) return;
+            float d = w.tickDelta();
+            var cam = w.camera().getPos();
+            var disp = mc.getEntityRenderDispatcher();
+            disp.render(p,
+                    MathHelper.lerp(d, p.lastRenderX, p.getX()) - cam.x,
+                    MathHelper.lerp(d, p.lastRenderY, p.getY()) - cam.y,
+                    MathHelper.lerp(d, p.lastRenderZ, p.getZ()) - cam.z,
+                    p.getYaw(), d, w.matrixStack(), w.consumers(), disp.getLight(p, d));
         });
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> stop(client)));
@@ -80,6 +91,7 @@ public class DroneClient implements ClientModInitializer {
 
     private static void start(MinecraftClient client, DroneEntity d) {
         drone = d;
+        DroneHud.reset(d);
         d.piloted = true;
         oldPerspective = client.options.getPerspective();
         client.options.setPerspective(Perspective.FIRST_PERSON);
@@ -91,6 +103,7 @@ public class DroneClient implements ClientModInitializer {
 
     private static void stop(MinecraftClient client) {
         if (drone == null) return;
+        if (drone.isRemoved()) DroneHud.lostSignal();
         drone.piloted = false;
         drone = null;
         client.options.setPerspective(oldPerspective);
