@@ -33,7 +33,8 @@ public class DroneMod implements ModInitializer {
 
     public static final Item DRONE = Registry.register(Registries.ITEM, id("drone"),
             new DroneItem(new Item.Settings().maxCount(1), 0));
-    public static final Item RACER = extra("racer", 1), CARGO = extra("cargo", 2), SCOUT = extra("scout", 3);
+    public static final Item RACER = extra("racer", 1), CARGO = extra("cargo", 2), SCOUT = extra("scout", 3),
+            ANTITANK = extra("antitank", 4);
     public static final Block GATE = Registry.register(Registries.BLOCK, id("gate"), new Block(
             AbstractBlock.Settings.create().noCollision().nonOpaque().breakInstantly().luminance(s -> 15)));
     public static final Item GATE_ITEM = Registry.register(Registries.ITEM, id("gate"),
@@ -43,7 +44,7 @@ public class DroneMod implements ModInitializer {
         return Registry.register(Registries.ITEM, id(name), new DroneItem(new Item.Settings().maxCount(1), kind));
     }
 
-    public static Item drone(int kind) { return new Item[]{DRONE, RACER, CARGO, SCOUT}[kind]; }
+    public static Item drone(int kind) { return new Item[]{DRONE, RACER, CARGO, SCOUT, ANTITANK}[kind]; }
     public static final Item HELMET = Registry.register(Registries.ITEM, id("helmet"),
             new HelmetItem(new Item.Settings().maxCount(1)));
 
@@ -60,6 +61,7 @@ public class DroneMod implements ModInitializer {
             g.add(RACER);
             g.add(CARGO);
             g.add(SCOUT);
+            g.add(ANTITANK);
             g.add(GATE_ITEM);
             g.add(HELMET);
         });

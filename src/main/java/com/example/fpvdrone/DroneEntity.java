@@ -33,7 +33,7 @@ import java.util.UUID;
 public class DroneEntity extends Entity {
     private static final double ACCEL = 0.04;      // тяга: максимум около 1 блока за тик
 
-    // 0 обычный, 1 гоночный, 2 грузовой, 3 разведчик
+    // 0 обычный, 1 гоночный, 2 грузовой, 3 разведчик, 4 противотанковый
     private static final TrackedData<Integer> KIND =
             DataTracker.registerData(DroneEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private final SimpleInventory cargo = new SimpleInventory(27);
@@ -48,7 +48,18 @@ public class DroneEntity extends Entity {
         return !getWorld().getEntitiesByClass(TargetEntity.class, getBoundingBox().expand(48, 80, 48),
                 t -> t.kind() == Defs.RECON).isEmpty();
     }
-    private double accel() { return new double[]{ACCEL, 0.055, 0.025, ACCEL}[kind()]; }
+    private double accel() { return new double[]{ACCEL, 0.055, 0.025, ACCEL, 0.012}[kind()]; }
+
+    @Override
+    public EntityDimensions getDimensions(EntityPose pose) {
+        return kind() == 4 ? EntityDimensions.fixed(1.4f, 0.7f) : super.getDimensions(pose);
+    }
+
+    @Override
+    public void onTrackedDataSet(TrackedData<?> data) {
+        super.onTrackedDataSet(data);
+        if (KIND.equals(data)) calculateDimensions();
+    }
 
     private UUID owner;
     private float forward, strafe, up;
@@ -149,10 +160,15 @@ public class DroneEntity extends Entity {
 
     private void explode() {
         PlayerEntity pilot = owner == null ? null : getWorld().getPlayerByUuid(owner);
-        getWorld().createExplosion(this, getDamageSources().explosion(this, pilot), null,
-                getX(), getY(), getZ(), 3.0f, false, World.ExplosionSourceType.TNT);
-        ItemScatterer.spawn(getWorld(), this, cargo);
+        // сначала убираем дрон: иначе взрыв подбитой техники вернул бы его предметом
         discard();
+        // противотанковый уничтожает любую технику рядом с первого удара
+        if (kind() == 4) for (TargetEntity t : getWorld().getEntitiesByClass(TargetEntity.class,
+                getBoundingBox().expand(2), Entity::isAlive))
+            t.damage(getDamageSources().explosion(this, pilot), 10000);
+        getWorld().createExplosion(this, getDamageSources().explosion(this, pilot), null,
+                getX(), getY(), getZ(), kind() == 4 ? 4.5f : 3.0f, false, World.ExplosionSourceType.TNT);
+        ItemScatterer.spawn(getWorld(), this, cargo);
     }
 
     @Override
@@ -198,7 +214,7 @@ public class DroneEntity extends Entity {
     @Override
     protected void readCustomDataFromNbt(NbtCompound nbt) {
         if (nbt.containsUuid("Owner")) owner = nbt.getUuid("Owner");
-        setKind(MathHelper.clamp(nbt.getInt("Kind"), 0, 3));
+        setKind(MathHelper.clamp(nbt.getInt("Kind"), 0, 4));
         cargo.readNbtList(nbt.getList("Cargo", 10));
     }
 

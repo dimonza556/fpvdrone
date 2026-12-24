@@ -58,7 +58,7 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         return MobEntity.createMobAttributes()
                 .add(EntityAttributes.GENERIC_MAX_HEALTH, 20)
                 .add(EntityAttributes.GENERIC_MOVEMENT_SPEED, 0.25)
-                .add(EntityAttributes.GENERIC_FOLLOW_RANGE, 48);
+                .add(EntityAttributes.GENERIC_FOLLOW_RANGE, 64);
     }
 
     public int side() { return dataTracker.get(SIDE); }
@@ -69,7 +69,7 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         super.tickMovement();
         if (!getWorld().isClient && getMainHandStack().isEmpty()) {
             equipStack(EquipmentSlot.MAINHAND, new ItemStack(War.RIFLE));
-            setEquipmentDropChance(EquipmentSlot.MAINHAND, 0);
+            setEquipmentDropChance(EquipmentSlot.MAINHAND, 1f);
         }
     }
 
@@ -82,15 +82,93 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
 
     @Override
     protected void initGoals() {
+        goalSelector.add(0, new SwimGoal(this));
         goalSelector.add(0, new TakeCoverGoal());
+        goalSelector.add(1, new RetreatGoal());
         goalSelector.add(1, new OrderGoal());
-        goalSelector.add(2, new ProjectileAttackGoal(this, 1.0, 5, 48f));
+        goalSelector.add(2, new CombatGoal());
         goalSelector.add(3, new FollowGoal());
         goalSelector.add(5, new LookAroundGoal(this));
         targetSelector.add(1, new ActiveTargetGoal<>(this, LivingEntity.class, 10, true, false, this::isEnemy));
         // красные атакуют игрока (в творческом режиме игра этого не даст)
         targetSelector.add(1, new ActiveTargetGoal<>(this, PlayerEntity.class, 10, true, false,
                 p -> p instanceof PlayerEntity pl && Battle.team(pl) != side()));
+    }
+
+    // получил пулю: сразу отвечает и поднимает тревогу у своих
+    @Override
+    public boolean damage(net.minecraft.entity.damage.DamageSource source, float amount) {
+        boolean hurt = super.damage(source, amount);
+        if (hurt && !getWorld().isClient && source.getAttacker() instanceof LivingEntity a && isFoe(a)) {
+            setTarget(a);
+            for (SoldierEntity s : getWorld().getEntitiesByClass(SoldierEntity.class, getBoundingBox().expand(24),
+                    o -> o.side() == side() && o.getTarget() == null))
+                s.setTarget(a);
+        }
+        return hurt;
+    }
+
+    private boolean isFoe(LivingEntity e) {
+        if (e instanceof PlayerEntity p) return Battle.team(p) != side() && !p.isCreative() && !p.isSpectator();
+        return isEnemy(e);
+    }
+
+    // бой: держит дистанцию, смещается вбок, ищет позицию, если цель не видна
+    private class CombatGoal extends Goal {
+        private int strafe = 1;
+
+        CombatGoal() { setControls(EnumSet.of(Goal.Control.MOVE, Goal.Control.LOOK)); }
+
+        @Override
+        public boolean canStart() { return getTarget() != null && getTarget().isAlive(); }
+
+        @Override
+        public boolean shouldRunEveryTick() { return true; }
+
+        @Override
+        public void stop() { getNavigation().stop(); }
+
+        @Override
+        public void tick() {
+            LivingEntity t = getTarget();
+            if (t == null) return;
+            getLookControl().lookAt(t, 30, 30);
+            boolean sees = canSee(t);
+            double range = role() == 2 ? 40 : 20;
+            if (!sees || distanceTo(t) > range) {
+                if (age % 10 == 0) getNavigation().startMovingTo(t, 1.3);
+            } else {
+                getNavigation().stop();
+                if (age % 30 == 0 && random.nextBoolean()) strafe = -strafe;
+                getMoveControl().strafeTo(distanceTo(t) < 8 ? -0.6f : 0, strafe * 0.4f);
+                setYaw(getHeadYaw());
+                setBodyYaw(getHeadYaw());
+            }
+            if (sees) attack(t, 1);
+        }
+    }
+
+    // тяжело ранен: отбегает от противника и отлёживается
+    private class RetreatGoal extends Goal {
+        private int cooldown;
+
+        RetreatGoal() { setControls(EnumSet.of(Goal.Control.MOVE)); }
+
+        @Override
+        public boolean canStart() {
+            if (age < cooldown || getHealth() > 7 || getTarget() == null) return false;
+            Vec3d away = NoPenaltyTargeting.findFrom(SoldierEntity.this, 16, 7, getTarget().getPos());
+            return away != null && getNavigation().startMovingTo(away.x, away.y, away.z, 1.5);
+        }
+
+        @Override
+        public boolean shouldContinue() { return !getNavigation().isIdle(); }
+
+        @Override
+        public void stop() {
+            cooldown = age + 200;
+            heal(4);
+        }
     }
 
     private boolean isEnemy(LivingEntity e) {

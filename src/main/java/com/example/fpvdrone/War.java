@@ -44,7 +44,7 @@ public class War {
                 .builder().icon(() -> new ItemStack(TABLET)).displayName(net.minecraft.text.Text.literal("FPV Война"))
                 .entries((context, entries) -> {
                     for (Item i : new Item[]{DroneMod.DRONE, DroneMod.RACER, DroneMod.CARGO, DroneMod.SCOUT,
-                            DroneMod.HELMET, TABLET, RECON_ITEM, WIRE_ITEM, DroneMod.GATE_ITEM}) entries.add(i);
+                            DroneMod.ANTITANK, DroneMod.HELMET, RIFLE, TABLET, RECON_ITEM, WIRE_ITEM, DroneMod.GATE_ITEM}) entries.add(i);
                     PLACEABLE.forEach(entries::add);
                 }).build());
     }
