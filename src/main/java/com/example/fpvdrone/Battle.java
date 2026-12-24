@@ -91,7 +91,7 @@ public class Battle {
             BlockPos base = base(team(p), 0);
             p.teleport(world, base.getX() + 0.5, base.getY(), base.getZ() + 0.5, team(p) == 0 ? 0 : 180, 0);
             p.changeGameMode(GameMode.SURVIVAL);
-            for (Item item : new Item[]{War.RIFLE, War.TABLET, DroneMod.HELMET, DroneMod.DRONE, DroneMod.DRONE, DroneMod.DRONE})
+            for (Item item : new Item[]{War.RIFLE, War.SNIPER, War.TABLET, DroneMod.HELMET, DroneMod.DRONE, DroneMod.DRONE, DroneMod.DRONE})
                 p.getInventory().insertStack(new ItemStack(item));
             p.getInventory().insertStack(new ItemStack(War.GRENADE, 4));
         }

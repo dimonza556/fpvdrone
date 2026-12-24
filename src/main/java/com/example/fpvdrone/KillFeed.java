@@ -36,7 +36,8 @@ public class KillFeed {
         else if (killer instanceof SoldierEntity s)
             weapon = new String[]{"автомат", "пулемёт", "снайперка", "гранатомёт", "пистолет"}[s.role()];
         else if (killer instanceof PlayerEntity p)
-            weapon = p.getMainHandStack().isOf(War.RIFLE) ? "автомат" : "рукопашная";
+            weapon = p.getMainHandStack().isOf(War.RIFLE) ? "автомат"
+                    : p.getMainHandStack().isOf(War.SNIPER) ? "снайперка" : "рукопашная";
 
         Battle.death(victim);
         for (ServerPlayerEntity player : world.getPlayers()) {
