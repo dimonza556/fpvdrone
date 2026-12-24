@@ -148,7 +148,9 @@ public class DroneEntity extends Entity {
     public void detonate() { if (!isRemoved()) explode(); }
 
     private void explode() {
-        getWorld().createExplosion(this, getX(), getY(), getZ(), 3.0f, World.ExplosionSourceType.TNT);
+        PlayerEntity pilot = owner == null ? null : getWorld().getPlayerByUuid(owner);
+        getWorld().createExplosion(this, getDamageSources().explosion(this, pilot), null,
+                getX(), getY(), getZ(), 3.0f, false, World.ExplosionSourceType.TNT);
         ItemScatterer.spawn(getWorld(), this, cargo);
         discard();
     }

@@ -87,6 +87,8 @@ public class War {
     private record Undo(ServerWorld world, LinkedHashMap<BlockPos, BlockState> blocks, List<Entity> units) {}
 
     static void init() {
+        KillFeed.init();
+        Battle.init();
         items();
         FabricDefaultAttributeRegistry.register(SOLDIER, SoldierEntity.attributes());
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> {
@@ -129,7 +131,12 @@ public class War {
         // высота земли до начала стройки
         private int ground(int x, int z) {
             return heights.computeIfAbsent(BlockPos.asLong(x, 0, z),
-                    k -> world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z) - 1);
+                    k -> {
+                int y = world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                while (y > world.getBottomY() && world.getBlockState(new BlockPos(x, y, z))
+                        .isIn(net.minecraft.registry.tag.BlockTags.LOGS)) y--;
+                return y;
+            });
         }
 
         private void set(int x, int y, int z, Block block) {
@@ -150,48 +157,13 @@ public class War {
         }
 
         void build(List<int[]> plan) {
-            // клетки пола -> вид окопа
-            Map<List<Integer>, Defs.Trench> floor = new LinkedHashMap<>();
-            Map<List<Integer>, Integer> floorY = new HashMap<>();
-            for (int[] p : plan) if (p[0] % 16 == TRENCH) {
-                Defs.Trench t = Defs.TRENCHES[Math.floorMod(p[0] / 16, Defs.TRENCHES.length)];
-                for (int[] c : line(p))
-                    for (int i = 0; i < t.width(); i++)
-                        for (int j = 0; j < t.width(); j++) floor.put(List.of(c[0] + i, c[1] + j), t);
-            }
-            auto(plan, floorY);
-            floor.forEach((c, t) -> {
-                int x = c.get(0), z = c.get(1), y = ground(x, z), bottom = y - t.depth();
-                boolean light = Math.floorMod(x, 5) == 0 && Math.floorMod(z, 5) == 0;
-                set(x, bottom, z, t.roof() != null && light ? Blocks.GLOWSTONE : t.floor());
-                int ceil = t.roof() == null ? y + 2 : y - t.soil();
-                for (int yy = bottom + 1; yy < ceil; yy++) set(x, yy, z, Blocks.AIR);
-                if (t.roof() != null) set(x, ceil, z, t.roof());
-                floorY.put(c, bottom + 1);
-                // выходы: ступенька в мелких, леса в глубоких
-                if (Math.floorMod(x * 3 + z, 17) == 0) {
-                    if (t.depth() == 2) set(x, bottom + 1, z, Blocks.SPRUCE_SLAB);
-                    else for (int yy = bottom + 1; yy <= y; yy++) set(x, yy, z, Blocks.SCAFFOLDING);
-                }
-            });
-            floor.forEach((c, t) -> {
-                for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                    int x = c.get(0) + d[0], z = c.get(1) + d[1];
-                    if (floor.containsKey(List.of(x, z))) continue;
-                    int y = ground(x, z);
-                    for (int yy = y - t.depth() + 1; yy <= y; yy++) set(x, yy, z, t.wall());
-                    if (t.parapet() != null && Math.floorMod(x + z, 3) != 0) set(x, y + 1, z, t.parapet());
-                }
-            });
+            Map<List<Integer>, Integer> floorY = dig(plan);
             for (int[] p : plan) {
                 int x = p[1], z = p[2], tool = p[0] % 16;
-                if (tool == WIRE) for (int[] c : line(p)) set(c[0], ground(c[0], c[1]) + 1, c[1], WIRE_BLOCK);
-                if (tool == BUNKER) {
-                    int v = p[0] / 16;
-                    bunker(x, ground(x, z), z, v == 0 ? 2 : 4, v == 2 ? 3 : 0);
-                }
+                if (tool == WIRE) for (int[] c : line(p))
+                    if (!floorY.containsKey(List.of(c[0], c[1]))) set(c[0], ground(c[0], c[1]) + 1, c[1], WIRE_BLOCK);
                 if (tool == NEST) for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 1; dz++)
-                    if (Math.abs(dx) == 2 || dz == -2)
+                    if ((Math.abs(dx) == 2 || dz == -2) && !floorY.containsKey(List.of(x + dx, z + dz)))
                         set(x + dx, ground(x + dx, z + dz) + 1, z + dz, Blocks.SANDSTONE_WALL);
             }
             List<Entity> units = new ArrayList<>();
@@ -218,69 +190,128 @@ public class War {
             HISTORY.push(new Undo(world, old, units));
         }
 
-        // автоокоп: сам спускается, уходит под крышу и под землю, выходит наверх
-        private void auto(List<int[]> plan, Map<List<Integer>, Integer> floorY) {
-            List<List<int[]>> paths = new ArrayList<>();
-            int[] last = null;
-            for (int[] p : plan) {
-                if (p[0] % 16 != AUTO) continue;
-                if (last == null || last[3] != p[1] || last[4] != p[2]) paths.add(new ArrayList<>());
-                List<int[]> path = paths.get(paths.size() - 1);
-                List<int[]> cells = line(p);
-                path.addAll(path.isEmpty() ? cells : cells.subList(1, cells.size()));
-                last = p;
-            }
-            // клетка -> {глубина, крыша}
-            Map<List<Integer>, int[]> cells = new LinkedHashMap<>();
-            for (List<int[]> path : paths) {
-                int n = path.size();
-                int[] depth = new int[n];
-                for (int i = 0; i < n; i++) {
-                    int f = i % 48, want = f < 18 ? 3 : f < 30 ? 4 : f < 36 ? 3 : 5;
-                    depth[i] = Math.min(want, Math.min(i + 1, n - i)); // пологие входы на концах
-                }
-                for (int i = 1; i < n; i++) depth[i] = Math.min(depth[i], depth[i - 1] + 1);
-                for (int i = n - 2; i >= 0; i--) depth[i] = Math.min(depth[i], depth[i + 1] + 1);
-                for (int i = 0; i < n; i++) {
-                    int f = i % 48;
-                    int roof = depth[i] >= 3 && (f >= 18 && f < 30 || f >= 36) ? 1 : 0;
-                    for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
-                        cells.put(List.of(path.get(i)[0] + dx, path.get(i)[1] + dz), new int[]{depth[i], roof});
-                }
-            }
-            cells.forEach((c, v) -> {
-                int x = c.get(0), z = c.get(1), y = ground(x, z), bottom = y - v[0];
-                boolean roof = v[1] == 1;
-                boolean light = Math.floorMod(x, 4) == 0 && Math.floorMod(z, 4) == 0;
-                set(x, bottom, z, light ? Blocks.GLOWSTONE : Blocks.SPRUCE_PLANKS);
-                int ceil = roof ? bottom + 3 : y + 2;
-                for (int yy = bottom + 1; yy < ceil; yy++) set(x, yy, z, Blocks.AIR);
-                if (roof) set(x, ceil, z, Blocks.SPRUCE_LOG);
-                floorY.put(c, bottom + 1);
-                for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                    int wx = x + d[0], wz = z + d[1];
-                    if (cells.containsKey(List.of(wx, wz))) continue;
-                    int wy = ground(wx, wz);
-                    boolean post = Math.floorMod(wx + wz, 4) == 0;
-                    for (int yy = bottom + 1; yy <= (roof ? ceil - 1 : wy); yy++)
-                        set(wx, yy, wz, post ? Blocks.STRIPPED_SPRUCE_LOG : Blocks.SPRUCE_PLANKS);
-                    if (!roof && !post) set(wx, wy + 1, wz, Blocks.SMOOTH_SANDSTONE_SLAB);
-                }
-            });
+        private static class Cell {
+            int floor = Integer.MAX_VALUE; // блок пола
+            Defs.Trench style;
+            boolean roof;
         }
 
-        // r = половина размера, soil = земля над крышей
-        private void bunker(int x, int y, int z, int r, int soil) {
-            int top = y + 1 - soil, bottom = top - 3;
-            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) {
-                boolean wall = Math.abs(dx) == r || Math.abs(dz) == r;
-                set(x + dx, bottom, z + dz, Blocks.SPRUCE_PLANKS);
-                for (int yy = bottom + 1; yy < top; yy++)
-                    set(x + dx, yy, z + dz, wall ? Blocks.SPRUCE_PLANKS : Blocks.AIR);
-                set(x + dx, top, z + dz, Blocks.SPRUCE_LOG);
+        private final Map<List<Integer>, Cell> cells = new LinkedHashMap<>();
+
+        /*
+         * Все окопы и бункеры роются вместе. Правило стыков: пол соседних клеток
+         * отличается не больше чем на блок, а над полом всегда 3 блока воздуха,
+         * чтобы можно было запрыгнуть на ступеньку даже под крышей.
+         */
+        private Map<List<Integer>, Integer> dig(List<int[]> plan) {
+            // соединённые отрезки складываем в цельные линии
+            List<List<int[]>> paths = new ArrayList<>();
+            List<Integer> codes = new ArrayList<>();
+            int[] last = null;
+            for (int[] p : plan) {
+                if (p[0] % 16 != TRENCH && p[0] % 16 != AUTO) continue;
+                if (last == null || last[0] != p[0] || last[3] != p[1] || last[4] != p[2]) {
+                    paths.add(new ArrayList<>());
+                    codes.add(p[0]);
+                }
+                List<int[]> path = paths.get(paths.size() - 1);
+                List<int[]> points = line(p);
+                path.addAll(path.isEmpty() ? points : points.subList(1, points.size()));
+                last = p;
             }
-            set(x, bottom, z, Blocks.GLOWSTONE);
-            for (int yy = bottom + 1; yy <= y + 1; yy++) set(x + 1, yy, z + 1, Blocks.SCAFFOLDING);
+            for (int k = 0; k < paths.size(); k++) {
+                int code = codes.get(k);
+                trench(paths.get(k), code % 16 == AUTO ? null
+                        : Defs.TRENCHES[Math.floorMod(code / 16, Defs.TRENCHES.length)]);
+            }
+            for (int[] p : plan) if (p[0] % 16 == BUNKER) bunker(p[1], p[2], p[0] / 16);
+
+            relax();
+
+            Map<List<Integer>, Integer> floorY = new HashMap<>();
+            cells.forEach((c, cell) -> {
+                int x = c.get(0), z = c.get(1), y = ground(x, z), bottom = cell.floor;
+                Defs.Trench t = cell.style;
+                boolean roofed = cell.roof && bottom + 4 <= y;
+                int ceil = roofed ? Math.max(bottom + 4, y - t.soil()) : Math.max(y + 2, bottom + 4);
+                boolean light = roofed && Math.floorMod(x, 4) == 0 && Math.floorMod(z, 4) == 0;
+                set(x, bottom, z, light ? Blocks.GLOWSTONE : t.floor());
+                for (int yy = bottom + 1; yy < ceil; yy++) set(x, yy, z, Blocks.AIR);
+                if (roofed) set(x, ceil, z, t.roof());
+                floorY.put(c, bottom + 1);
+            });
+            cells.forEach((c, cell) -> {
+                for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    int x = c.get(0) + d[0], z = c.get(1) + d[1];
+                    if (cells.containsKey(List.of(x, z))) continue;
+                    int y = ground(x, z);
+                    for (int yy = cell.floor + 1; yy <= y; yy++) set(x, yy, z, cell.style.wall());
+                    if (!cell.roof && cell.style.parapet() != null && Math.floorMod(x + z, 3) != 0)
+                        set(x, y + 1, z, cell.style.parapet());
+                }
+            });
+            return floorY;
+        }
+
+        // style == null: автоокоп, сам чередует открытые, крытые и подземные участки
+        private void trench(List<int[]> path, Defs.Trench style) {
+            int n = path.size();
+            int[] floor = new int[n];
+            Defs.Trench[] styles = new Defs.Trench[n];
+            for (int i = 0; i < n; i++) {
+                int f = i % 48;
+                styles[i] = style != null ? style
+                        : Defs.TRENCHES[f < 18 ? 0 : f < 30 ? 3 : f < 36 ? 0 : 4];
+                int depth = Math.min(styles[i].depth(), Math.min(i + 1, n - i)); // пологие входы на концах
+                floor[i] = ground(path.get(i)[0], path.get(i)[1]) - depth;
+            }
+            for (int i = 1; i < n; i++) floor[i] = Math.min(floor[i], floor[i - 1] + 1);
+            for (int i = n - 2; i >= 0; i--) floor[i] = Math.min(floor[i], floor[i + 1] + 1);
+            for (int i = 0; i < n; i++) {
+                int w = Math.max(3, styles[i].width()), from = -(w - 1) / 2;
+                for (int dx = from; dx < from + w; dx++) for (int dz = from; dz < from + w; dz++)
+                    mark(path.get(i)[0] + dx, path.get(i)[1] + dz, floor[i], styles[i]);
+            }
+        }
+
+        // бункер: комната под крышей и пологий вход с южной стороны
+        private void bunker(int x, int z, int kind) {
+            int r = kind == 0 ? 2 : 3;
+            Defs.Trench style = Defs.TRENCHES[kind == 2 ? 4 : 3];
+            int floor = ground(x, z) - style.depth();
+            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) mark(x + dx, z + dz, floor, style);
+            List<int[]> entrance = new ArrayList<>();
+            for (int i = 0; i <= style.depth() + 2; i++) entrance.add(new int[]{x, z + r + 1 + i});
+            for (int i = 0; i < entrance.size(); i++) {
+                int[] p = entrance.get(i);
+                int depth = Math.max(1, style.depth() - i);
+                for (int dx = -1; dx <= 1; dx++)
+                    mark(p[0] + dx, p[1], Math.min(floor + i, ground(p[0], p[1]) - depth), Defs.TRENCHES[0]);
+            }
+        }
+
+        private void mark(int x, int z, int floor, Defs.Trench style) {
+            Cell c = cells.computeIfAbsent(List.of(x, z), k -> new Cell());
+            c.floor = Math.min(c.floor, floor);
+            if (c.style == null || style.roof() != null) c.style = style;
+            c.roof |= style.roof() != null;
+        }
+
+        // выравниваем стыки: слишком высокие клетки опускаем, пока перепады не станут по 1 блоку
+        private void relax() {
+            Deque<List<Integer>> queue = new ArrayDeque<>(cells.keySet());
+            while (!queue.isEmpty()) {
+                List<Integer> c = queue.poll();
+                int floor = cells.get(c).floor;
+                for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    List<Integer> key = List.of(c.get(0) + d[0], c.get(1) + d[1]);
+                    Cell n = cells.get(key);
+                    if (n != null && n.floor > floor + 1) {
+                        n.floor = floor + 1;
+                        queue.add(key);
+                    }
+                }
+            }
         }
     }
 }

@@ -12,6 +12,8 @@ import net.minecraft.util.TypedActionResult;
 
 public class WarClient {
     static void init() {
+        KillFeedHud.init();
+        BattleClient.init();
         BlockRenderLayerMap.INSTANCE.putBlock(War.WIRE_BLOCK, RenderLayer.getCutout());
         EntityRendererRegistry.register(War.SOLDIER, SoldierRenderer::new);
         EntityRendererRegistry.register(War.TARGET, TargetRenderer::new);
@@ -21,7 +23,7 @@ public class WarClient {
             if (eye == null || mc.world == null) return;
             var box = eye.getBoundingBox().expand(64);
             int n = mc.world.getEntitiesByClass(com.example.fpvdrone.SoldierEntity.class, box,
-                    e -> e.side() == 0 && e.isAlive()).size()
+                    e -> e.side() != BattleClient.team && e.isAlive()).size()
                     + mc.world.getEntitiesByClass(net.minecraft.entity.mob.HostileEntity.class, box,
                     e -> e.isAlive()).size();
             if (n == 0 && DroneClient.drone == null) return;

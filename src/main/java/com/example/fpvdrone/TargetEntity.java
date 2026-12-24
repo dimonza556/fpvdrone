@@ -71,12 +71,14 @@ public class TargetEntity extends Entity {
     private void shoot() {
         var enemies = getWorld().getEntitiesByClass(LivingEntity.class, getBoundingBox().expand(24),
                 e -> e.isAlive() && (e instanceof HostileEntity || e instanceof SoldierEntity s && s.side() != side
-                        || side == 0 && e instanceof PlayerEntity p && !p.isCreative() && !p.isSpectator())
+                        || e instanceof PlayerEntity p && Battle.team(p) != side && !p.isCreative() && !p.isSpectator())
                         && e.canSee(this));
         enemies.stream().min(java.util.Comparator.comparingDouble(this::squaredDistanceTo)).ifPresent(e -> {
             dataTracker.set(AIM, (float) Math.toDegrees(Math.atan2(-(e.getX() - getX()), e.getZ() - getZ())));
             playSound(SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST, 2f, 0.8f);
             e.damage(getDamageSources().generic(), 4);
+            if (!e.isAlive() && getWorld() instanceof net.minecraft.server.world.ServerWorld sw)
+                KillFeed.send(sw, this, null, e);
         });
     }
 
@@ -91,8 +93,11 @@ public class TargetEntity extends Entity {
         taken += amount;
         if (taken >= def().hp()) {
             dead = true;
-            getWorld().createExplosion(this, getX(), getY() + 0.5, getZ(), def().power(), def().fire(),
-                    World.ExplosionSourceType.TNT);
+            Entity attacker = source.getAttacker();
+            if (attacker != null && getWorld() instanceof net.minecraft.server.world.ServerWorld sw)
+                KillFeed.send(sw, attacker, source, this);
+            getWorld().createExplosion(this, getDamageSources().explosion(this, attacker), null,
+                    getX(), getY() + 0.5, getZ(), def().power(), def().fire(), World.ExplosionSourceType.TNT);
             discard();
         }
         return true;

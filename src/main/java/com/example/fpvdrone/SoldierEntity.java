@@ -33,6 +33,15 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
             DataTracker.registerData(SoldierEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private int nextShot;
     private boolean follow;
+    private BlockPos order;
+
+    public boolean hasOrder() { return order != null; }
+
+    public void command(int command, BlockPos goal) {
+        follow = command == Battle.FOLLOW;
+        order = command == Battle.MOVE ? goal : null;
+        if (command == Battle.HOLD) getNavigation().stop();
+    }
 
     public int role() { return dataTracker.get(ROLE); }
     public void setRole(int r) {
@@ -74,25 +83,27 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
     @Override
     protected void initGoals() {
         goalSelector.add(0, new TakeCoverGoal());
-        goalSelector.add(1, new ProjectileAttackGoal(this, 1.0, 5, 48f));
+        goalSelector.add(1, new OrderGoal());
+        goalSelector.add(2, new ProjectileAttackGoal(this, 1.0, 5, 48f));
         goalSelector.add(3, new FollowGoal());
         goalSelector.add(5, new LookAroundGoal(this));
         targetSelector.add(1, new ActiveTargetGoal<>(this, LivingEntity.class, 10, true, false, this::isEnemy));
         // красные атакуют игрока (в творческом режиме игра этого не даст)
-        targetSelector.add(1, new ActiveTargetGoal<>(this, PlayerEntity.class, 10, true, false, p -> side() == 0));
+        targetSelector.add(1, new ActiveTargetGoal<>(this, PlayerEntity.class, 10, true, false,
+                p -> p instanceof PlayerEntity pl && Battle.team(pl) != side()));
     }
 
     private boolean isEnemy(LivingEntity e) {
         if (e instanceof SoldierEntity s) return s.side() != side();
         if (e instanceof HostileEntity) return true;
         // синие защищают игрока от любого, кто на него напал
-        return side() == 1 && e instanceof MobEntity m && m.getTarget() instanceof PlayerEntity;
+        return e instanceof MobEntity m && m.getTarget() instanceof PlayerEntity p && Battle.team(p) == side();
     }
 
     // Shift + правый клик по синему: идти за мной / стоять
     @Override
     protected ActionResult interactMob(PlayerEntity player, Hand hand) {
-        if (side() != 1 || !player.isSneaking()) return super.interactMob(player, hand);
+        if (side() != Battle.team(player) || !player.isSneaking()) return super.interactMob(player, hand);
         if (!getWorld().isClient) {
             follow = !follow;
             player.sendMessage(Text.literal(follow ? "Боец идёт за тобой" : "Боец держит позицию"), true);
@@ -107,14 +118,52 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
 
         @Override
         public boolean canStart() {
-            if (!follow || side() != 1) return false;
+            if (!follow) return false;
             leader = getWorld().getClosestPlayer(SoldierEntity.this, 48);
-            return leader != null && squaredDistanceTo(leader) > 25;
+            return leader != null && Battle.team(leader) == side() && squaredDistanceTo(leader) > 25;
         }
 
         @Override
         public void tick() {
             if (age % 10 == 0) getNavigation().startMovingTo(leader, 1.2);
+        }
+    }
+
+    // марш по приказу: путь строится кусками, препятствия обходятся, огонь на ходу
+    private class OrderGoal extends Goal {
+        private int fails;
+
+        OrderGoal() { setControls(EnumSet.of(Goal.Control.MOVE)); }
+
+        @Override
+        public boolean canStart() { return order != null; }
+
+        @Override
+        public void start() { fails = 0; }
+
+        @Override
+        public void tick() {
+            LivingEntity target = getTarget();
+            if (target != null && target.isAlive()) attack(target, 1);
+            if (order == null || age % 10 != 0) return;
+            double dx = order.getX() + 0.5 - getX(), dz = order.getZ() + 0.5 - getZ();
+            double dist = Math.hypot(dx, dz);
+            if (dist < 3) {
+                order = null;
+                getNavigation().stop();
+                return;
+            }
+            // если прямой путь не найден, пробуем взять левее и правее
+            double step = Math.min(dist, 20);
+            double angle = Math.atan2(dz, dx) + new double[]{0, 0.8, -0.8, 1.5, -1.5}[fails % 5];
+            int x = (int) Math.floor(getX() + Math.cos(angle) * step);
+            int z = (int) Math.floor(getZ() + Math.sin(angle) * step);
+            int y = getWorld().getTopY(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z);
+            if (getNavigation().startMovingTo(x + 0.5, y, z + 0.5, 1.2)) {
+                if (getVelocity().horizontalLengthSquared() < 0.001) fails++;
+            } else if (++fails > 20) {
+                order = null; // пути нет
+            }
         }
     }
 
@@ -126,9 +175,10 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
 
         @Override
         public boolean canStart() {
-            if (side() != 0 || age % 5 != 0) return false;
+            if (age % 5 != 0) return false;
             var drones = getWorld().getEntitiesByClass(DroneEntity.class, getBoundingBox().expand(32),
-                    DroneEntity::isFlying);
+                    d -> d.isFlying() && getWorld().getPlayers().stream()
+                            .anyMatch(p -> d.isOwner(p) && Battle.team(p) != side()));
             if (drones.isEmpty()) return false;
             spot = null;
             double best = Double.MAX_VALUE;

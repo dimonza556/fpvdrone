@@ -1,6 +1,11 @@
 package com.example.fpvdrone.client;
 
+import com.example.fpvdrone.Battle;
 import com.example.fpvdrone.Defs;
+import com.example.fpvdrone.SoldierEntity;
+import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.math.Box;
 import com.example.fpvdrone.DroneMod;
 import com.example.fpvdrone.War;
 import net.minecraft.client.texture.NativeImage;
@@ -33,6 +38,8 @@ public class PlanScreen extends Screen {
     private static NativeImageBackedTexture texture;
     private int cx, cz, left, top, cell;
     private int[] from;
+    private static boolean strategy;
+    private final Set<Integer> selected = new HashSet<>();
 
     public PlanScreen() { super(Text.literal("Планшет командира")); }
 
@@ -57,21 +64,62 @@ public class PlanScreen extends Screen {
         cell = Math.max(1, Math.min((height - 10) / SIZE, (width - 110) / SIZE));
         left = 100 + (width - 100 - SIZE * cell) / 2;
         top = (height - SIZE * cell) / 2;
+        button(strategy ? "[СТРАТЕГИЯ]" : "[СТРОЙКА]", 0, () -> {
+            strategy = !strategy;
+            clearAndInit();
+        });
+        if (strategy) {
+            button("Выбрать всех", 2, () -> mine().forEach(e -> selected.add(e.getId())));
+            button("Стоять", 3, () -> order(Battle.HOLD, cx, cz));
+            button("За мной", 4, () -> order(Battle.FOLLOW, cx, cz));
+            button("Бой с ботом", 6, () -> battle(true));
+            button("Бой с человеком", 7, () -> battle(false));
+            button("Сменить сторону", 8, () -> ClientPlayNetworking.send(Battle.SIDE, PacketByteBufs.create()));
+            button("Стоп бой", 9, () -> ClientPlayNetworking.send(Battle.STOP, PacketByteBufs.create()));
+            return;
+        }
         for (int i = 0; i < NAMES.length; i++) {
             int t = i;
-            button(NAMES[i], i, () -> {
+            button(NAMES[i], i + 1, () -> {
                 tool = t;
                 variant = 0;
             });
         }
-        button("АВТО-КАРТА", 16, this::generate);
-        button("Тип >>>", 9, () -> variant = (variant + 1) % variants());
-        button("Тип <<<", 10, () -> variant = (variant + variants() - 1) % variants());
-        button("Зигзаг вкл/выкл", 11, () -> zigzag = !zigzag);
-        button("Зеркало вкл/выкл", 12, () -> mirror = !mirror);
-        button("Убрать из плана", 13, () -> { if (!PLAN.isEmpty()) PLAN.remove(PLAN.size() - 1); });
-        button("ПОСТРОИТЬ", 14, this::build);
-        button("Снести стройку", 15, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
+        button("АВТО-КАРТА", 17, this::generate);
+        button("Тип >>>", 10, () -> variant = (variant + 1) % variants());
+        button("Тип <<<", 11, () -> variant = (variant + variants() - 1) % variants());
+        button("Зигзаг вкл/выкл", 12, () -> zigzag = !zigzag);
+        button("Зеркало вкл/выкл", 13, () -> mirror = !mirror);
+        button("Убрать из плана", 14, () -> { if (!PLAN.isEmpty()) PLAN.remove(PLAN.size() - 1); });
+        button("ПОСТРОИТЬ", 15, this::build);
+        button("Снести стройку", 16, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
+    }
+
+    private List<SoldierEntity> mine() {
+        return client.world.getEntitiesByClass(SoldierEntity.class,
+                new Box(cx - 48, -64, cz - 48, cx + 48, 320, cz + 48),
+                e -> e.side() == BattleClient.team && e.isAlive());
+    }
+
+    private void order(int command, int x, int z) {
+        var out = PacketByteBufs.create();
+        out.writeInt(command);
+        out.writeInt(x);
+        out.writeInt(z);
+        out.writeIntArray(selected.stream().mapToInt(Integer::intValue).limit(100).toArray());
+        ClientPlayNetworking.send(Battle.ORDER, out);
+    }
+
+    private void battle(boolean bot) {
+        if (BattleClient.active) return;
+        int x = cx, z = cz;
+        generate();
+        build(); // строим карту, затем запускаем бой
+        var out = PacketByteBufs.create();
+        out.writeBoolean(bot);
+        out.writeInt(x);
+        out.writeInt(z);
+        ClientPlayNetworking.send(Battle.START, out);
     }
 
     private static int variants() {
@@ -89,7 +137,7 @@ public class PlanScreen extends Screen {
     private void button(String name, int row, Runnable action) {
         // две колонки, чтобы всё помещалось
         addDrawableChild(ButtonWidget.builder(Text.literal(name), b -> action.run())
-                .dimensions(4, 12 + row * 13, 92, 12).build());
+                .dimensions(4, 4 + row * 13, 92, 12).build());
     }
 
     private int[] toWorld(double mx, double my) {
@@ -101,13 +149,27 @@ public class PlanScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         from = toWorld(mx, my);
-        if (from != null && tool == War.AUTO) PLAN.add(new ArrayList<>()); // новая линия
+        if (!strategy && from != null && tool == War.AUTO) PLAN.add(new ArrayList<>()); // новая линия
         return from != null || super.mouseClicked(mx, my, button);
     }
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         int[] to = toWorld(mx, my);
+        if (strategy && from != null && to != null) {
+            int x1 = Math.min(from[0], to[0]), x2 = Math.max(from[0], to[0]);
+            int z1 = Math.min(from[1], to[1]), z2 = Math.max(from[1], to[1]);
+            var inside = mine().stream().filter(e -> e.getBlockX() >= x1 - 1 && e.getBlockX() <= x2 + 1
+                    && e.getBlockZ() >= z1 - 1 && e.getBlockZ() <= z2 + 1).toList();
+            if (x2 - x1 > 2 || z2 - z1 > 2 || !inside.isEmpty()) { // выбор рамкой или кликом по бойцу
+                selected.clear();
+                inside.forEach(e -> selected.add(e.getId()));
+            } else {
+                order(Battle.MOVE, to[0], to[1]);
+            }
+            from = null;
+            return true;
+        }
         if (from != null && to != null && tool != War.AUTO) add(from, to);
         from = null;
         return super.mouseReleased(mx, my, button);
@@ -117,7 +179,7 @@ public class PlanScreen extends Screen {
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
         int[] to = toWorld(mx, my);
-        if (tool == War.AUTO && from != null && to != null && !PLAN.isEmpty()
+        if (!strategy && tool == War.AUTO && from != null && to != null && !PLAN.isEmpty()
                 && Math.hypot(to[0] - from[0], to[1] - from[1]) >= 3) {
             List<int[]> stroke = PLAN.get(PLAN.size() - 1);
             stroke.add(new int[]{War.AUTO, from[0], from[1], to[0], to[1]});
@@ -126,31 +188,97 @@ public class PlanScreen extends Screen {
         return true;
     }
 
-    // целое поле боя: два лагеря, красные на севере, синие на юге
+    private final List<int[]> used = new ArrayList<>(); // занятые места
+
+    private int height(int x, int z) {
+        var w = client.world;
+        int y = w.getTopY(Heightmap.Type.MOTION_BLOCKING, x, z) - 1;
+        while (y > w.getBottomY() && (w.getBlockState(new BlockPos(x, y, z)).isIn(BlockTags.LOGS)
+                || w.getBlockState(new BlockPos(x, y, z)).isIn(BlockTags.LEAVES))) y--;
+        return y;
+    }
+
+    private boolean water(int x, int z) {
+        return !client.world.getFluidState(new BlockPos(x, height(x, z), z)).isEmpty();
+    }
+
+    // поле боя под местность: линии идут по гребням и обходят воду, объекты ищут ровное место
     private void generate() {
         PLAN.clear();
+        used.clear();
         var r = new Random();
         for (int side = -1; side <= 1; side += 2) {
-            int team = side < 0 ? 0 : 1, front = cz + side * 14;
-            List<int[]> trench = new ArrayList<>();
-            int px = cx - 40, pz = front;
-            for (int x = cx - 32; x <= cx + 40; x += 8) {
-                int z = front + r.nextInt(7) - 3;
-                trench.add(new int[]{War.AUTO, px, pz, x, z});
-                px = x;
-                pz = z;
+            int team = side < 0 ? 0 : 1, obj = War.OBJ_RED + team;
+            List<int[]> front = path(cx - 40, cz + side * 16, 11, r);
+            List<int[]> back = path(cx - 24, cz + side * 29, 7, r);
+            for (int i : new int[]{1 + r.nextInt(2), 4 + r.nextInt(2)}) { // ходы сообщения
+                int[] a = back.get(i), b = front.get(i + 2);
+                one(War.AUTO, a[0], a[1], b[0], b[1]);
             }
-            PLAN.add(trench);
-            one(War.WIRE, cx - 42, front - side * 6, cx + 42, front - side * 6);
-            for (int[] s : trench) if (r.nextInt(5) > 0)
-                point(War.RED + team + 16 * r.nextInt(Defs.ROLES.length), s[3], s[4]);
-            for (int i = -1; i <= 1; i += 2) point(War.BUNKER + 16 * r.nextInt(3), cx + i * 20, front + side * 9);
-            point(War.NEST, cx + r.nextInt(17) - 8, front - side * 3);
-            for (int i = 0; i < 4; i++)
-                point(War.OBJ_RED + team + 16 * r.nextInt(10), cx - 30 + i * 20, front + side * 20);
-            for (int i = 0; i < 5; i++)
-                point(War.OBJ_RED + team + 16 * (10 + r.nextInt(10)), cx - 32 + i * 16, front + side * 29);
+            for (int x = -42; x < 40; x += 28) { // проволока повторяет изгиб передовой, с проходами
+                int[] a = front.get((x + 42) / 8), b = front.get(Math.min(10, (x + 42) / 8 + 2));
+                one(War.WIRE, a[0], a[1] - side * 7, b[0], b[1] - side * 7);
+            }
+            // пулемёты на самых высоких точках передовой
+            front.stream().sorted(Comparator.comparingInt(p -> -height(p[0], p[1]))).limit(2 + r.nextInt(2))
+                    .forEach(p -> point(War.NEST, p[0], p[1] - side * 3));
+            for (int i = 0; i < front.size(); i++)
+                point(War.RED + team + 16 * (i < 5 ? i : r.nextInt(5)), front.get(i)[0], front.get(i)[1]);
+            for (int i = -1; i <= 1; i += 2)
+                spot(War.BUNKER + 16 * r.nextInt(3), cx + i * 34, cz + side * 29, 5);
+            for (int i = 0; i < 3 + r.nextInt(3); i++)
+                spot(obj + 16 * new int[]{0, 1, 3, 4, 5}[r.nextInt(5)], cx - 32 + i * 16, cz + side * 37, 6);
+            int[] rear = {19, 11, 15, 16, 12, 17, 18};
+            for (int i = 0; i < rear.length; i++)
+                spot(obj + 16 * rear[i], cx - 36 + i * 12, cz + side * 44, 3);
+            spot(obj + 16 * Defs.RECON, cx + 38, cz + side * 38, 3);
         }
+    }
+
+    // ломаная линия: каждый следующий узел выбирается по рельефу
+    private List<int[]> path(int startX, int baseZ, int count, Random r) {
+        List<int[]> nodes = new ArrayList<>(), segments = new ArrayList<>();
+        int z = baseZ;
+        for (int i = 0; i < count; i++) {
+            int x = startX + i * 8, best = z;
+            double bestCost = Double.MAX_VALUE;
+            int prev = i == 0 ? height(x, baseZ) : height(x - 8, z);
+            for (int c = baseZ - 5; c <= baseZ + 5; c++) {
+                int h = height(x, c);
+                double cost = Math.abs(h - prev) * 3 + Math.abs(c - z) * 0.6 - (h - prev)
+                        + (water(x, c) ? 100 : 0) + r.nextDouble() * 2;
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    best = c;
+                }
+            }
+            z = best;
+            nodes.add(new int[]{x, z});
+            if (i > 0) segments.add(new int[]{War.AUTO, x - 8, nodes.get(i - 1)[1], x, z});
+        }
+        PLAN.add(segments);
+        return nodes;
+    }
+
+    // ставит объект на самое ровное сухое место рядом с желаемым
+    private void spot(int code, int x, int z, int search) {
+        int bx = x, bz = z;
+        double bestCost = Double.MAX_VALUE;
+        for (int px = x - search; px <= x + search; px += 2) for (int pz = z - 3; pz <= z + 3; pz += 2) {
+            int h = height(px, pz);
+            double cost = Math.hypot(px - x, pz - z) * 0.3 + (water(px, pz) ? 100 : 0);
+            for (int[] d : new int[][]{{3, 0}, {-3, 0}, {0, 3}, {0, -3}})
+                cost += Math.abs(height(px + d[0], pz + d[1]) - h) * 4;
+            for (int[] u : used) if (Math.hypot(px - u[0], pz - u[1]) < 7) cost += 80;
+            if (cost < bestCost) {
+                bestCost = cost;
+                bx = px;
+                bz = pz;
+            }
+        }
+        if (water(bx, bz)) return; // кругом вода: пропускаем
+        used.add(new int[]{bx, bz});
+        point(code, bx, bz);
     }
 
     private void point(int code, int x, int z) { one(code, x, z, x, z); }
@@ -213,6 +341,21 @@ public class PlanScreen extends Screen {
                         COLORS[s[0] % 16] & 0xCCFFFFFF, s[0] % 16 == War.WIRE ? 1 : s[0] % 16 == War.BUNKER ? 4 : s[0] % 16 == War.AUTO ? 3 : 2);
         }
         dot(ctx, cx, cz, 0xFFFFFFFF, 2);
+        if (strategy) {
+            for (var e : client.world.getEntitiesByClass(SoldierEntity.class,
+                    new Box(cx - 48, -64, cz - 48, cx + 48, 320, cz + 48), LivingEntity::isAlive)) {
+                if (selected.contains(e.getId())) dot(ctx, e.getBlockX() - 1, e.getBlockZ() - 1, 0xFFFFFF00, 3);
+                dot(ctx, e.getBlockX(), e.getBlockZ(), e.side() == 0 ? 0xFFFF2020 : 0xFF2070FF, 1);
+            }
+            if (from != null && toWorld(mx, my) != null)
+                ctx.drawBorder(left + (from[0] - cx + SIZE / 2) * cell, top + (from[1] - cz + SIZE / 2) * cell,
+                        Math.max(1, (toWorld(mx, my)[0] - from[0]) * cell),
+                        Math.max(1, (toWorld(mx, my)[1] - from[1]) * cell), 0xFFFFFF00);
+            ctx.drawTextWithShadow(textRenderer, "Ты за " + (BattleClient.team == 0 ? "КРАСНЫХ" : "СИНИХ")
+                    + ". Выбрано бойцов: " + selected.size(), 100, 2, 0xFFFFFF);
+            super.render(ctx, mx, my, delta);
+            return;
+        }
         ctx.drawTextWithShadow(textRenderer, "Выбрано: " + NAMES[tool] + " " + variantName()
                 + (zigzag ? "  [зигзаг]" : "") + (mirror ? "  [зеркало]" : ""), 100, 2, 0xFFFFFF);
         super.render(ctx, mx, my, delta);
