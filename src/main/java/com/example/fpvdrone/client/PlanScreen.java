@@ -40,6 +40,7 @@ public class PlanScreen extends Screen {
     private int cx, cz, left, top, cell;
     private int[] from;
     private static boolean strategy, maps;
+    private static int lastMap;
     private final Set<Integer> selected = new HashSet<>();
 
     public PlanScreen() { super(Text.literal("Планшет командира")); }
@@ -72,13 +73,14 @@ public class PlanScreen extends Screen {
         if (maps && !strategy) {
             for (int i = 0; i < Maps.NAMES.length; i++) {
                 int id = i;
-                button(Maps.NAMES[i], i + 2, () -> {
+                button(Maps.NAMES[i], i + 1, () -> {
+                    lastMap = id;
                     map(id);
                     close();
                 });
             }
-            button("Снести карту", 6, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
-            button("<<< Назад", 8, () -> {
+            button("Снести карту", 16, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
+            button("<<< Назад", 17, () -> {
                 maps = false;
                 clearAndInit();
             });
@@ -134,7 +136,7 @@ public class PlanScreen extends Screen {
     private void battle(boolean bot) {
         if (BattleClient.active) return;
         int x = cx, z = cz;
-        map(0); // строим карту, затем запускаем бой
+        map(lastMap); // строим карту, затем запускаем бой
         var out = PacketByteBufs.create();
         out.writeBoolean(bot);
         out.writeInt(x);

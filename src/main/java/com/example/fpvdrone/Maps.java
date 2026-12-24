@@ -13,7 +13,9 @@ import java.util.*;
 
 // Готовые карты. Координаты относительно центра: красные на -z, синие на +z
 public class Maps {
-    public static final String[] NAMES = {"Фронт", "Бункеры", "Пустыня"};
+    public static final String[] NAMES = {"Фронт", "Бункеры", "Пустыня",
+            "Городок у моря", "Высотка", "Склады", "Порт", "Карьер", "Базар", "Снежная база", "Лесная застава",
+            "Переправа", "Руины храма"};
     private static final int HX = 40, HZ = 48;
 
     // depth: на сколько пол ниже земли, roof == null: открытый участок
@@ -46,7 +48,7 @@ public class Maps {
 
     private final ServerWorld world;
     private final int cx, cz;
-    private int base;
+    private int base, level; // level: высота, на которой идёт бой
     private final Random r = new Random();
     private final LinkedHashMap<BlockPos, BlockState> old = new LinkedHashMap<>();
     private final Map<List<Integer>, Cell> cells = new LinkedHashMap<>();
@@ -61,14 +63,35 @@ public class Maps {
 
     static void build(ServerPlayerEntity player, int map, int x, int z) {
         Maps m = new Maps(player.getServerWorld(), x, z);
-        boolean desert = map == 2;
-        m.prepare(desert ? Blocks.SMOOTH_SANDSTONE : Blocks.COARSE_DIRT, desert ? Blocks.SANDSTONE : Blocks.DIRT);
-        if (map == 0) m.front();
-        else if (map == 1) m.bunkers();
-        else m.town();
+        Block top = switch (map) {
+            case 2, 8 -> Blocks.SMOOTH_SANDSTONE;
+            case 3 -> Blocks.STONE_BRICKS;
+            case 5, 6 -> Blocks.SMOOTH_STONE;
+            case 7 -> Blocks.STONE;
+            case 9 -> Blocks.SNOW_BLOCK;
+            case 10, 11, 12 -> Blocks.GRASS_BLOCK;
+            default -> Blocks.COARSE_DIRT;
+        };
+        m.prepare(top, map == 2 || map == 8 ? Blocks.SANDSTONE : Blocks.DIRT);
+        m.level = m.base;
+        switch (map) {
+            case 0 -> m.front();
+            case 1 -> m.bunkers();
+            case 2 -> m.town();
+            case 3 -> m.seaTown();
+            case 4 -> m.tower();
+            case 5 -> m.warehouses();
+            case 6 -> m.port();
+            case 7 -> m.quarry();
+            case 8 -> m.bazaar();
+            case 9 -> m.snowBase();
+            case 10 -> m.outpost();
+            case 11 -> m.crossing();
+            default -> m.temple();
+        }
         War.remember(m.world, m.old, m.units);
         // чтобы игрок не оказался внутри новой карты
-        player.teleport(m.world, x + 0.5, m.base + 8, z + 0.5, player.getYaw(), 40);
+        player.teleport(m.world, x + 0.5, m.level + 12, z + 0.5, player.getYaw(), 40);
         player.getAbilities().flying = true;
         player.sendAbilitiesUpdate();
     }
@@ -78,7 +101,9 @@ public class Maps {
         BlockState s = world.getBlockState(p);
         if (s.isOf(block) || s.hasBlockEntity() || s.isOf(Blocks.BEDROCK)) return;
         old.putIfAbsent(p, s);
-        world.setBlockState(p, block.getDefaultState(), Block.NOTIFY_LISTENERS);
+        BlockState state = block.getDefaultState();
+        if (block instanceof net.minecraft.block.LeavesBlock) state = state.with(net.minecraft.block.LeavesBlock.PERSISTENT, true);
+        world.setBlockState(p, state, Block.NOTIFY_LISTENERS);
     }
 
     // ровная площадка: всё выше земли убрать, ямы засыпать
@@ -91,7 +116,7 @@ public class Maps {
         Collections.sort(heights);
         base = Math.max(heights.get(heights.size() / 2), world.getBottomY() + 10);
         for (int x = -HX; x <= HX; x++) for (int z = -HZ; z <= HZ; z++) {
-            for (int y = base + 16; y > base; y--) set(x, y, z, Blocks.AIR);
+            for (int y = base + 24; y > base; y--) set(x, y, z, Blocks.AIR);
             for (int y = base - 8; y < base; y++) {
                 BlockState s = world.getBlockState(new BlockPos(cx + x, y, cz + z));
                 if (s.isReplaceable() || !s.getFluidState().isEmpty()) set(x, y, z, soil);
@@ -212,7 +237,7 @@ public class Maps {
             SoldierEntity s = new SoldierEntity(War.SOLDIER, world);
             s.setSide(side);
             s.setRole(roles[i]);
-            spawn(s, i * 3 - 11, base + 1, side == 0 ? -43 : 43);
+            spawn(s, i * 3 - 11, level + 1, side == 0 ? -43 : 43);
         }
     }
 
@@ -344,5 +369,222 @@ public class Maps {
         soldiers();
         object(10, 0, -28, base + 1, -36);
         object(10, 1, 28, base + 1, 36);
+    }
+
+    // ---------- открытые карты: половины зеркальны, чтобы сторонам было поровну ----------
+
+    private void both(int x1, int y1, int z1, int x2, int y2, int z2, Block block) {
+        box(x1, level + y1, z1, x2, level + y2, z2, block);
+        box(-x2, level + y1, -z2, -x1, level + y2, -z1, block);
+    }
+
+    // дом с двумя дверями, окнами и плоской крышей
+    private void house(int x1, int z1, int x2, int z2, int h, Block wall, Block roof) {
+        both(x1, 1, z1, x2, h, z2, wall);
+        both(x1 + 1, 1, z1 + 1, x2 - 1, h - 1, z2 - 1, Blocks.AIR);
+        both(x1, h, z1, x2, h, z2, roof);
+        int mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+        both(mx, 1, z1, mx + 1, 3, z1, Blocks.AIR);
+        both(x2, 1, mz, x2, 3, mz + 1, Blocks.AIR);
+        for (int x = x1 + 2; x < x2 - 1; x += 3) both(x, 2, z2, x, 3, z2, Blocks.AIR);
+        for (int z = z1 + 2; z < z2 - 1; z += 3) both(x1, 2, z, x1, 3, z, Blocks.AIR);
+    }
+
+    // лестница из блоков: h ступеней в сторону +x (dir = 1) или -x
+    private void stairs(int x, int z, int dir, int h, Block block) {
+        for (int i = 0; i < h; i++) both(x + i * dir, 1, z, x + i * dir, i + 1, z + 1, block);
+    }
+
+    private void cover(Block block, int[]... spots) {
+        for (int[] s : spots) {
+            both(s[0], 1, s[1], s[0] + 1, 1, s[1] + 1, block);
+            if (s.length > 2) both(s[0], 2, s[1], s[0], 2, s[1], block);
+        }
+    }
+
+    private void walls(Block block, int h) {
+        both(-40, 1, -48, -40, h, 48, block);
+        both(-40, 1, -48, 40, h, -48, block);
+    }
+
+    private void tree(int x, int z, Block log, Block leaves) {
+        for (int s = -1; s <= 1; s += 2) {
+            box(x * s - 2, level + 4, z * s - 2, x * s + 2, level + 5, z * s + 2, leaves);
+            box(x * s - 1, level + 6, z * s - 1, x * s + 1, level + 6, z * s + 1, leaves);
+            box(x * s, level + 1, z * s, x * s, level + 5, z * s, log);
+        }
+    }
+
+    private void seaTown() {
+        walls(Blocks.STONE_BRICKS, 5);
+        house(-34, -32, -22, -20, 6, Blocks.WHITE_TERRACOTTA, Blocks.BRICKS);
+        house(-16, -30, -6, -18, 5, Blocks.YELLOW_TERRACOTTA, Blocks.BRICKS);
+        house(12, -31, 24, -21, 7, Blocks.ORANGE_TERRACOTTA, Blocks.BRICKS);
+        house(-32, -12, -20, -3, 5, Blocks.PINK_TERRACOTTA, Blocks.BRICKS);
+        house(20, -13, 33, -4, 6, Blocks.WHITE_TERRACOTTA, Blocks.BRICKS);
+        stairs(-12, -12, -1, 5, Blocks.BRICKS);
+        // фонтан на площади
+        box(-4, level + 1, -4, 4, level + 1, 4, Blocks.STONE_BRICK_WALL);
+        box(-3, level + 1, -3, 3, level + 1, 3, Blocks.AIR);
+        box(-3, level, -3, 3, level, 3, Blocks.WATER);
+        box(0, level, 0, 0, level + 3, 0, Blocks.QUARTZ_PILLAR);
+        cover(Blocks.BARREL, new int[]{-12, -6, 2}, new int[]{8, -9}, new int[]{14, -2}, new int[]{-27, 2, 2});
+        tree(17, -10, Blocks.OAK_LOG, Blocks.OAK_LEAVES);
+        soldiers();
+    }
+
+    private void tower() {
+        level = base + 12;
+        both(-30, 0, -48, 30, 0, 0, Blocks.SMOOTH_STONE);
+        for (int x : new int[]{-30, -10, 9, 29}) for (int z : new int[]{-46, -24, -2})
+            both(x, -11, z, x + 1, -1, z + 1, Blocks.IRON_BLOCK);
+        // ограждение с проломами: можно упасть
+        for (int z = -48; z <= 0; z++) if (Math.floorMod(z, 11) > 2) {
+            both(-30, 1, z, -30, 1, z, Blocks.IRON_BARS);
+            both(30, 1, z, 30, 1, z, Blocks.IRON_BARS);
+        }
+        both(-18, 0, -18, -10, 0, -8, Blocks.AIR); // проёмы в перекрытии
+        both(-4, 4, -16, 8, 4, -6, Blocks.SPRUCE_PLANKS); // второй ярус
+        for (int x : new int[]{-4, 8}) for (int z : new int[]{-16, -6}) both(x, 1, z, x, 3, z, Blocks.IRON_BLOCK);
+        stairs(-7, -12, 1, 3, Blocks.SPRUCE_PLANKS);
+        cover(Blocks.YELLOW_CONCRETE, new int[]{-22, -28, 2}, new int[]{14, -30, 2}, new int[]{-6, -34},
+                new int[]{20, -10, 2}, new int[]{-24, -4}, new int[]{2, -24, 2});
+        cover(Blocks.BRICKS, new int[]{8, -36}, new int[]{-16, -36}, new int[]{23, -22});
+        // кран
+        box(24, level + 1, 0, 24, level + 10, 0, Blocks.YELLOW_CONCRETE);
+        box(-6, level + 10, 0, 26, level + 10, 0, Blocks.YELLOW_CONCRETE);
+        soldiers();
+    }
+
+    private void warehouses() {
+        walls(Blocks.GRAY_CONCRETE, 7);
+        house(-34, -30, -16, -16, 6, Blocks.LIGHT_GRAY_CONCRETE, Blocks.SMOOTH_STONE);
+        house(14, -28, 34, -14, 6, Blocks.BRICKS, Blocks.SMOOTH_STONE);
+        house(-10, -14, 8, -5, 5, Blocks.LIGHT_GRAY_CONCRETE, Blocks.SMOOTH_STONE);
+        stairs(-9, -24, -1, 6, Blocks.STONE_BRICKS);
+        for (int x = -12; x <= 10; x += 7) both(x, 1, -30, x + 3, 2, -28, Blocks.SPRUCE_PLANKS);
+        cover(Blocks.BARREL, new int[]{-28, -8, 2}, new int[]{22, -6, 2}, new int[]{-20, 0}, new int[]{30, -36});
+        cover(Blocks.SPRUCE_PLANKS, new int[]{-2, -22, 2}, new int[]{14, -2, 2}, new int[]{-32, -38});
+        soldiers();
+    }
+
+    private void port() {
+        walls(Blocks.STONE_BRICKS, 3);
+        box(26, level, -34, 39, level, 34, Blocks.WATER);
+        box(26, level - 2, -34, 39, level - 1, 34, Blocks.WATER);
+        both(20, 1, -3, 39, 1, -1, Blocks.SPRUCE_PLANKS); // пирс
+        Block[] colors = {Blocks.RED_CONCRETE, Blocks.BLUE_CONCRETE, Blocks.GREEN_CONCRETE, Blocks.ORANGE_CONCRETE};
+        int[][] containers = {{-34, -30, 0}, {-34, -12, 1}, {-22, -34, 2}, {-20, -16, 3}, {-8, -26, 1},
+                {4, -32, 0}, {8, -14, 2}, {16, -26, 3}, {-30, -2, 2}, {-6, -8, 3}};
+        for (int i = 0; i < containers.length; i++) {
+            int[] c = containers[i];
+            boolean along = i % 2 == 0;
+            int x2 = c[0] + (along ? 3 : 8), z2 = c[1] + (along ? 8 : 3);
+            both(c[0], 1, c[1], x2, 3, z2, colors[c[2]]);
+            if (i % 3 == 0) both(c[0], 4, c[1], x2, 6, z2, colors[(c[2] + 1) % 4]);
+        }
+        stairs(-27, -26, -1, 3, Blocks.SPRUCE_PLANKS);
+        cover(Blocks.BARREL, new int[]{-14, -4, 2}, new int[]{20, -10}, new int[]{0, -18, 2});
+        soldiers();
+    }
+
+    private void quarry() {
+        walls(Blocks.COBBLESTONE, 6);
+        // террасы по бокам: каждая на блок выше
+        for (int i = 0; i < 5; i++) both(-39, 1 + i, -34, -20 - i * 4, 1 + i, -4, Blocks.ANDESITE);
+        for (int i = 0; i < 3; i++) both(14 + i * 5, 1 + i, -26 + i * 2, 39, 1 + i, -8 - i * 2, Blocks.STONE);
+        cover(Blocks.COBBLESTONE, new int[]{-6, -24, 2}, new int[]{4, -14}, new int[]{-14, -10, 2},
+                new int[]{8, -34, 2}, new int[]{-10, -34});
+        house(20, -38, 30, -31, 4, Blocks.SPRUCE_PLANKS, Blocks.SPRUCE_LOG);
+        both(-3, 1, -2, 3, 2, -1, Blocks.GRAVEL);
+        cover(Blocks.YELLOW_CONCRETE, new int[]{-2, -8, 2});
+        soldiers();
+    }
+
+    private void bazaar() {
+        walls(Blocks.CUT_SANDSTONE, 6);
+        house(-36, -30, -24, -18, 5, Blocks.SANDSTONE, Blocks.SMOOTH_SANDSTONE);
+        house(24, -32, 36, -20, 7, Blocks.TERRACOTTA, Blocks.SMOOTH_SANDSTONE);
+        house(-18, -14, -8, -4, 4, Blocks.SANDSTONE, Blocks.CUT_SANDSTONE);
+        // торговые ряды с цветными навесами
+        Block[] cloth = {Blocks.RED_WOOL, Blocks.BLUE_WOOL, Blocks.YELLOW_WOOL, Blocks.GREEN_WOOL};
+        int i = 0;
+        for (int x = -18; x <= 14; x += 10) for (int z = -28; z <= -20; z += 8) {
+            for (int px : new int[]{x, x + 5}) for (int pz : new int[]{z, z + 3}) both(px, 1, pz, px, 3, pz, Blocks.OAK_FENCE);
+            both(x, 4, z, x + 5, 4, z + 3, cloth[i++ % 4]);
+            both(x + 1, 1, z + 1, x + 4, 1, z + 1, Blocks.BARREL);
+        }
+        for (int x : new int[]{-22, 18}) both(x, 5, -2, x + 4, 5, 0, Blocks.SMOOTH_SANDSTONE); // мостики
+        stairs(14, -2, 1, 4, Blocks.SANDSTONE);
+        stairs(-13, -2, -1, 4, Blocks.SANDSTONE);
+        cover(Blocks.HAY_BLOCK, new int[]{0, -8, 2}, new int[]{28, -8, 2}, new int[]{-30, -6});
+        soldiers();
+    }
+
+    private void snowBase() {
+        walls(Blocks.PACKED_ICE, 5);
+        house(-30, -28, -16, -18, 4, Blocks.SNOW_BLOCK, Blocks.BLUE_ICE);
+        house(14, -22, 28, -12, 5, Blocks.IRON_BLOCK, Blocks.SMOOTH_STONE);
+        house(-8, -10, 6, -3, 4, Blocks.LIGHT_GRAY_CONCRETE, Blocks.SMOOTH_STONE);
+        for (int x = -36; x <= 34; x += 14) both(x, 1, -14, x + 5, 1, -14, Blocks.SNOW_BLOCK);
+        // вышки для снайперов
+        for (int[] t : new int[][]{{-36, -8}, {32, -34}}) {
+            for (int px : new int[]{t[0], t[0] + 4}) both(px, 1, t[1], px, 5, t[1], Blocks.SPRUCE_LOG);
+            both(t[0], 6, t[1] - 2, t[0] + 4, 6, t[1] + 2, Blocks.SPRUCE_PLANKS);
+            stairs(t[0] < 0 ? t[0] + 10 : t[0] - 6, t[1] + 1, t[0] < 0 ? -1 : 1, 6, Blocks.SPRUCE_PLANKS);
+        }
+        cover(Blocks.PACKED_ICE, new int[]{2, -26, 2}, new int[]{-12, -34}, new int[]{34, -4, 2}, new int[]{-22, -4});
+        tree(34, -20, Blocks.SPRUCE_LOG, Blocks.SPRUCE_LEAVES);
+        tree(8, -34, Blocks.SPRUCE_LOG, Blocks.SPRUCE_LEAVES);
+        soldiers();
+    }
+
+    private void outpost() {
+        walls(Blocks.SPRUCE_LOG, 4);
+        house(-12, -12, -2, -4, 4, Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_PLANKS);
+        house(20, -30, 30, -22, 4, Blocks.OAK_PLANKS, Blocks.DARK_OAK_PLANKS);
+        for (int i = 0; i < 26; i++) {
+            int x = 5 + r.nextInt(31), z = 6 + r.nextInt(26);
+            if (x >= 18 && x <= 32 && z >= 20 && z <= 32) continue; // не сажаем внутри дома
+            tree(r.nextBoolean() ? x : -x, -z, Blocks.OAK_LOG, Blocks.OAK_LEAVES);
+        }
+        for (int x = -24; x <= 20; x += 11) both(x, 1, -18, x + 4, 1, -18, Blocks.MOSSY_COBBLESTONE_WALL);
+        cover(Blocks.MOSSY_COBBLESTONE, new int[]{8, -6, 2}, new int[]{-28, -28, 2}, new int[]{2, -30}, new int[]{26, -4});
+        soldiers();
+    }
+
+    private void crossing() {
+        walls(Blocks.STONE_BRICKS, 4);
+        box(-39, level - 2, -6, 39, level, 6, Blocks.WATER); // река
+        for (int x : new int[]{-30, -3, 24}) { // три моста
+            int w = x == -3 ? 6 : 4;
+            box(x, level, -7, x + w, level, 7, Blocks.SPRUCE_PLANKS);
+            box(x, level + 1, -6, x, level + 1, 6, Blocks.OAK_FENCE);
+            box(x + w, level + 1, -6, x + w, level + 1, 6, Blocks.OAK_FENCE);
+        }
+        house(-20, -28, -8, -18, 5, Blocks.STONE_BRICKS, Blocks.DARK_OAK_PLANKS);
+        house(10, -24, 20, -14, 4, Blocks.OAK_PLANKS, Blocks.DARK_OAK_PLANKS);
+        for (int x = -36; x <= 32; x += 9) both(x, 1, -10, x + 3, 1, -10, Blocks.SANDSTONE_WALL);
+        cover(Blocks.HAY_BLOCK, new int[]{0, -20, 2}, new int[]{30, -26, 2}, new int[]{-32, -18}, new int[]{-2, -34});
+        tree(33, -16, Blocks.OAK_LOG, Blocks.OAK_LEAVES);
+        soldiers();
+    }
+
+    private void temple() {
+        walls(Blocks.MOSSY_STONE_BRICKS, 5);
+        // ступенчатая площадка в центре и колоннады
+        for (int i = 0; i < 4; i++)
+            box(-12 + i * 2, level + 1 + i, -10 + i * 2, 12 - i * 2, level + 1 + i, 10 - i * 2, Blocks.STONE_BRICKS);
+        for (int x : new int[]{-4, 4}) for (int z : new int[]{-2, 2})
+            box(x, level + 5, z, x, level + 8, z, Blocks.CHISELED_STONE_BRICKS);
+        box(-5, level + 9, -3, 5, level + 9, 3, Blocks.MOSSY_STONE_BRICKS);
+        for (int z = -30; z <= -12; z += 6) for (int x : new int[]{-26, -18, 18, 26}) {
+            both(x, 1, z, x + 1, 3 + r.nextInt(4), z + 1, Blocks.STONE_BRICKS);
+        }
+        house(-8, -32, 8, -22, 5, Blocks.CRACKED_STONE_BRICKS, Blocks.MOSSY_STONE_BRICKS);
+        cover(Blocks.MOSSY_COBBLESTONE, new int[]{32, -6, 2}, new int[]{-34, -20, 2}, new int[]{-16, -4},
+                new int[]{12, -36});
+        tree(34, -34, Blocks.JUNGLE_LOG, Blocks.JUNGLE_LEAVES);
+        soldiers();
     }
 }
