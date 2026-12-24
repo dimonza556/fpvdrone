@@ -3,6 +3,13 @@ package com.example.fpvdrone;
 import net.minecraft.entity.*;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.entity.ai.NoPenaltyTargeting;
+import net.minecraft.entity.mob.AbstractSkeletonEntity;
+import net.minecraft.entity.mob.IllagerEntity;
+import net.minecraft.entity.mob.PathAwareEntity;
+import net.minecraft.entity.mob.WitchEntity;
+import net.minecraft.entity.passive.IronGolemEntity;
+import net.minecraft.entity.passive.MerchantEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.network.listener.ClientPlayPacketListener;
@@ -25,7 +32,6 @@ import java.util.UUID;
 
 public class DroneEntity extends Entity {
     private static final double ACCEL = 0.04;      // тяга: максимум около 1 блока за тик
-    private static final double CRASH_SPEED = 0.3; // удар сильнее этого = взрыв (6 блоков/сек)
 
     // 0 обычный, 1 гоночный, 2 грузовой, 3 разведчик
     private static final TrackedData<Integer> KIND =
@@ -76,6 +82,7 @@ public class DroneEntity extends Entity {
         }
         boolean flying = ++idle <= 5;
         if (!flying) forward = strafe = up = 0;
+        if (flying && age % 5 == 0) scare();
 
         // Инерция: тяга только добавляется к скорости, поворот не меняет направление полёта
         float rad = getYaw() * MathHelper.RADIANS_PER_DEGREE;
@@ -96,7 +103,7 @@ public class DroneEntity extends Entity {
         }
 
         // Моб на пути: взрыв
-        if (flying && !getWorld().getOtherEntities(this, getBoundingBox().stretch(v).expand(0.1),
+        if (flying && !getWorld().getOtherEntities(this, getBoundingBox().stretch(v).expand(0.25),
                 e -> e instanceof MobEntity && e.isAlive()).isEmpty()) {
             explode();
             return;
@@ -106,12 +113,32 @@ public class DroneEntity extends Entity {
         move(MovementType.SELF, v);
         Vec3d moved = getPos().subtract(before);
         // сколько скорости "съело" препятствие = сила удара
-        if (flying && (horizontalCollision || verticalCollision) && v.subtract(moved).length() > CRASH_SPEED) {
+        // уцелеет только мягкая посадка: сверху вниз и почти без бокового хода
+        boolean softLanding = !horizontalCollision && v.y <= 0 && v.y > -0.12
+                && v.horizontalLength() < 0.1;
+        if (flying && (horizontalCollision || verticalCollision) && !softLanding) {
             explode();
             return;
         }
         setVelocity(moved); // мягкое касание: просто гасим скорость в сторону блока
     }
+
+    // умные мобы убегают от летящего дрона, если видят его
+    private void scare() {
+        for (PathAwareEntity mob : getWorld().getEntitiesByClass(PathAwareEntity.class,
+                getBoundingBox().expand(16), m -> isSmart(m) && m.canSee(this))) {
+            Vec3d away = NoPenaltyTargeting.findFrom(mob, 16, 7, getPos());
+            if (away != null) mob.getNavigation().startMovingTo(away.x, away.y, away.z,
+                    mob instanceof MerchantEntity ? 0.8 : 1.3);
+        }
+    }
+
+    private static boolean isSmart(PathAwareEntity m) {
+        return m instanceof MerchantEntity || m instanceof IronGolemEntity || m instanceof IllagerEntity
+                || m instanceof WitchEntity || m instanceof AbstractSkeletonEntity || m instanceof SoldierEntity;
+    }
+
+    public void detonate() { if (!isRemoved()) explode(); }
 
     private void explode() {
         getWorld().createExplosion(this, getX(), getY(), getZ(), 3.0f, World.ExplosionSourceType.TNT);

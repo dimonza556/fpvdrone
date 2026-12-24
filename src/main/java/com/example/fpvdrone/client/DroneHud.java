@@ -102,20 +102,20 @@ public class DroneHud {
     // сужающаяся лопасть от края экрана (x0) к кончику (x1)
     private static void blade(DrawContext ctx, int x0, int y0, int x1, int y1, int thick) {
         int n = Math.abs(x1 - x0), dir = x1 > x0 ? 1 : -1;
-        for (int i = 0; i < n; i += 2) {
+        for (int i = 0; i < n; i += 4) {
             float k = (float) i / n;
             int y = (int) (y0 + (y1 - y0) * k);
             int t = Math.max(1, (int) (thick * (1 - k)));
             int x = x0 + dir * i;
-            ctx.fill(Math.min(x, x + dir * 2), y - t / 2, Math.max(x, x + dir * 2), y - t / 2 + t, DARK);
+            ctx.fill(Math.min(x, x + dir * 4), y - t / 2, Math.max(x, x + dir * 4), y - t / 2 + t, DARK);
         }
     }
 
     // чем дальше дрон, тем хуже картинка
     private static void noise(DrawContext ctx, int w, int h, float q) {
-        for (int y = 0; y < h; y += 3) ctx.fill(0, y, w, y + 1, 0x14000000);
+        for (int y = 0; y < h; y += 8) ctx.fill(0, y, w, y + 1, 0x14000000);
         ctx.fill(0, 0, w, h, (int) (20 + q * 90) << 24 | 0x909090);
-        for (int i = 0; i < 80 + (int) (q * 1500); i++) {
+        for (int i = 0; i < 30 + (int) (q * 250); i++) {
             int x = RND.nextInt(w), y = RND.nextInt(h), c = RND.nextInt(256);
             ctx.fill(x, y, x + 1 + RND.nextInt(3), y + 1, 0x90000000 | c << 16 | c << 8 | c);
         }

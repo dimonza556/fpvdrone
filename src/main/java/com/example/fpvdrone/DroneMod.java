@@ -86,13 +86,17 @@ public class DroneMod implements ModInitializer {
             int entityId = buf.readInt();
             float forward = buf.readFloat(), strafe = buf.readFloat(), up = buf.readFloat();
             float yaw = buf.readFloat(), pitch = buf.readFloat();
-            boolean acro = buf.readBoolean();
+            boolean acro = buf.readBoolean(), boom = buf.readBoolean();
             server.execute(() -> {
                 if (player.getWorld().getEntityById(entityId) instanceof DroneEntity d
                         && d.isOwner(player)
                         && player.getEquippedStack(EquipmentSlot.HEAD).isOf(HELMET)) {
                     d.acro = acro;
                     d.control(forward, strafe, up, yaw, pitch);
+                    if (boom) {
+                        d.detonate();
+                        return;
+                    }
                     if (d.kind() == 3) player.addStatusEffect(
                             new StatusEffectInstance(StatusEffects.NIGHT_VISION, 240, 0, false, false));
                 }

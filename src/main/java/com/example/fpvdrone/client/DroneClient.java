@@ -62,7 +62,8 @@ public class DroneClient implements ClientModInitializer {
             DroneTricks.tick(client, drone, acroKey, rollKey, flipKey);
             var o = client.options;
             // во время полёта не бьём и ничего не используем
-            while (o.attackKey.wasPressed()) {}
+            boolean boom = false;
+            while (o.attackKey.wasPressed()) boom = true; // левая кнопка мыши = подрыв
             while (o.useKey.wasPressed()) {}
             o.attackKey.setPressed(false);
             o.useKey.setPressed(false);
@@ -75,6 +76,7 @@ public class DroneClient implements ClientModInitializer {
             out.writeFloat(drone.getYaw());
             out.writeFloat(drone.getPitch());
             out.writeBoolean(DroneTricks.acro);
+            out.writeBoolean(boom);
             ClientPlayNetworking.send(DroneMod.INPUT, out);
         });
 
@@ -109,6 +111,7 @@ public class DroneClient implements ClientModInitializer {
 
     private static void start(MinecraftClient client, DroneEntity d) {
         drone = d;
+        while (client.options.attackKey.wasPressed()) {} // забываем старые нажатия
         DroneHud.reset(d);
         DroneTricks.reset();
         d.piloted = true;

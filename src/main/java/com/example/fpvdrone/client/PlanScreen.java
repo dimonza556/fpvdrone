@@ -1,6 +1,10 @@
 package com.example.fpvdrone.client;
 
+import com.example.fpvdrone.DroneMod;
 import com.example.fpvdrone.War;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
+import net.minecraft.util.Identifier;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.minecraft.client.gui.DrawContext;
@@ -22,7 +26,9 @@ public class PlanScreen extends Screen {
     private static int tool;
     private static boolean zigzag = true, mirror;
 
-    private final int[] map = new int[SIZE * SIZE];
+    // карта лежит в одной текстуре: один вызов отрисовки вместо тысяч
+    private static final Identifier MAP_ID = DroneMod.id("plan_map");
+    private static NativeImageBackedTexture texture;
     private int cx, cz, left, top, cell;
     private int[] from;
 
@@ -33,11 +39,19 @@ public class PlanScreen extends Screen {
         var world = client.world;
         cx = client.player.getBlockX();
         cz = client.player.getBlockZ();
+        if (texture == null) {
+            texture = new NativeImageBackedTexture(new NativeImage(SIZE, SIZE, false));
+            client.getTextureManager().registerTexture(MAP_ID, texture);
+        }
         for (int i = 0; i < SIZE; i++) for (int j = 0; j < SIZE; j++) {
             int x = cx - SIZE / 2 + i, z = cz - SIZE / 2 + j;
             BlockPos p = new BlockPos(x, world.getTopY(Heightmap.Type.WORLD_SURFACE, x, z) - 1, z);
-            map[i * SIZE + j] = 0xFF000000 | world.getBlockState(p).getMapColor(world, p).color;
+            int c = world.getBlockState(p).getMapColor(world, p).color;
+            // NativeImage хранит цвет как ABGR
+            texture.getImage().setColor(i, j,
+                    0xFF000000 | (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF));
         }
+        texture.upload();
         cell = Math.max(1, Math.min((height - 10) / SIZE, (width - 110) / SIZE));
         left = 100 + (width - 100 - SIZE * cell) / 2;
         top = (height - SIZE * cell) / 2;
@@ -121,8 +135,7 @@ public class PlanScreen extends Screen {
     @Override
     public void render(DrawContext ctx, int mx, int my, float delta) {
         renderBackground(ctx);
-        for (int i = 0; i < SIZE; i++) for (int j = 0; j < SIZE; j++)
-            ctx.fill(left + i * cell, top + j * cell, left + (i + 1) * cell, top + (j + 1) * cell, map[i * SIZE + j]);
+        ctx.drawTexture(MAP_ID, left, top, SIZE * cell, SIZE * cell, 0, 0, SIZE, SIZE, SIZE, SIZE);
         for (var action : PLAN) for (int[] s : action) {
             int n = Math.max(1, Math.max(Math.abs(s[3] - s[1]), Math.abs(s[4] - s[2])));
             for (int k = 0; k <= n; k++)
