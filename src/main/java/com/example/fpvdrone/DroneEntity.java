@@ -52,7 +52,8 @@ public class DroneEntity extends Entity {
 
     private UUID owner;
     private float forward, strafe, up;
-    private int idle;
+    private int idle = 100;
+    public boolean isFlying() { return idle <= 5; }
     // только клиент
     public boolean piloted;
     private double tx, ty, tz;
@@ -141,7 +142,7 @@ public class DroneEntity extends Entity {
 
     private static boolean isSmart(PathAwareEntity m) {
         return m instanceof MerchantEntity || m instanceof IronGolemEntity || m instanceof IllagerEntity
-                || m instanceof WitchEntity || m instanceof AbstractSkeletonEntity || m instanceof SoldierEntity;
+                || m instanceof WitchEntity || m instanceof AbstractSkeletonEntity;
     }
 
     public void detonate() { if (!isRemoved()) explode(); }

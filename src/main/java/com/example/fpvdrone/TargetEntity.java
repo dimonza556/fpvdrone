@@ -39,7 +39,7 @@ public class TargetEntity extends Entity {
 
     @Override
     public EntityDimensions getDimensions(EntityPose pose) {
-        return EntityDimensions.changing(def().width(), def().height());
+        return EntityDimensions.changing(def().width() * Defs.scale(kind()), def().height() * Defs.scale(kind()));
     }
 
     @Override
@@ -70,7 +70,8 @@ public class TargetEntity extends Entity {
 
     private void shoot() {
         var enemies = getWorld().getEntitiesByClass(LivingEntity.class, getBoundingBox().expand(24),
-                e -> e.isAlive() && (e instanceof HostileEntity || e instanceof SoldierEntity s && s.side() != side)
+                e -> e.isAlive() && (e instanceof HostileEntity || e instanceof SoldierEntity s && s.side() != side
+                        || side == 0 && e instanceof PlayerEntity p && !p.isCreative() && !p.isSpectator())
                         && e.canSee(this));
         enemies.stream().min(java.util.Comparator.comparingDouble(this::squaredDistanceTo)).ifPresent(e -> {
             dataTracker.set(AIM, (float) Math.toDegrees(Math.atan2(-(e.getX() - getX()), e.getZ() - getZ())));

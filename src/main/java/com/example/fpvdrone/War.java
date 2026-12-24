@@ -19,10 +19,38 @@ import java.util.*;
 // Планшет командира: строит план, присланный с карты
 public class War {
     public static final Identifier BUILD = DroneMod.id("build"), UNDO = DroneMod.id("undo");
-    public static final int TRENCH = 0, WIRE = 1, BUNKER = 2, NEST = 3, RED = 4, BLUE = 5, OBJ_RED = 6, OBJ_BLUE = 7;
+    public static final int TRENCH = 0, WIRE = 1, BUNKER = 2, NEST = 3, RED = 4, BLUE = 5, OBJ_RED = 6, OBJ_BLUE = 7, AUTO = 8;
+    private static final List<Item> PLACEABLE = new ArrayList<>();
+
+    static void place(net.minecraft.server.network.ServerPlayerEntity player, BlockPos pos, int code) {
+        Builder b = new Builder(player.getServerWorld());
+        if (code % 16 >= RED) b.forcedY = pos.getY();
+        b.build(List.of(new int[]{code, pos.getX(), pos.getZ(), pos.getX(), pos.getZ()}));
+    }
+
+    private static void item(String id, int code, String title) {
+        PLACEABLE.add(Registry.register(Registries.ITEM, DroneMod.id(id), new PlaceItem(code, title)));
+    }
+
+    private static void items() {
+        for (int r = 0; r < Defs.ROLES.length; r++) {
+            item("egg_red_" + r, RED + 16 * r, "Яйцо: " + Defs.ROLES[r] + " (красные)");
+            item("egg_blue_" + r, BLUE + 16 * r, "Яйцо: " + Defs.ROLES[r] + " (синие)");
+        }
+        for (int i = 0; i < Defs.RECON; i++) item("obj_" + i, OBJ_RED + 16 * i, Defs.OBJECTS[i].name());
+        for (int i = 0; i < Defs.BUNKERS.length; i++) item("bunker_" + i, BUNKER + 16 * i, "Бункер: " + Defs.BUNKERS[i]);
+        item("nest", NEST, "Пулемётное гнездо");
+        Registry.register(Registries.ITEM_GROUP, DroneMod.id("war"), net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup
+                .builder().icon(() -> new ItemStack(TABLET)).displayName(net.minecraft.text.Text.literal("FPV Война"))
+                .entries((context, entries) -> {
+                    for (Item i : new Item[]{DroneMod.DRONE, DroneMod.RACER, DroneMod.CARGO, DroneMod.SCOUT,
+                            DroneMod.HELMET, TABLET, RECON_ITEM, WIRE_ITEM, DroneMod.GATE_ITEM}) entries.add(i);
+                    PLACEABLE.forEach(entries::add);
+                }).build());
+    }
 
     public static final Item RIFLE = Registry.register(Registries.ITEM, DroneMod.id("rifle"),
-            new Item(new Item.Settings().maxCount(1)));
+            new RifleItem(new Item.Settings().maxCount(1)));
     public static final EntityType<TargetEntity> TARGET = Registry.register(Registries.ENTITY_TYPE,
             DroneMod.id("target"), FabricEntityTypeBuilder.<TargetEntity>create(SpawnGroup.MISC, TargetEntity::new)
                     .dimensions(EntityDimensions.changing(1f, 1f)).trackRangeChunks(10).trackedUpdateRate(1).build());
@@ -59,6 +87,7 @@ public class War {
     private record Undo(ServerWorld world, LinkedHashMap<BlockPos, BlockState> blocks, List<Entity> units) {}
 
     static void init() {
+        items();
         FabricDefaultAttributeRegistry.register(SOLDIER, SoldierEntity.attributes());
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> {
             g.add(TABLET);
@@ -68,7 +97,7 @@ public class War {
         });
 
         ServerPlayNetworking.registerGlobalReceiver(BUILD, (server, player, handler, buf, sender) -> {
-            int n = Math.min(buf.readInt(), 300);
+            int n = Math.min(buf.readInt(), 600);
             List<int[]> plan = new ArrayList<>();
             for (int i = 0; i < n; i++) plan.add(buf.readIntArray(5));
             server.execute(() -> {
@@ -90,6 +119,7 @@ public class War {
     }
 
     private static class Builder {
+        Integer forcedY;
         private final ServerWorld world;
         private final LinkedHashMap<BlockPos, BlockState> old = new LinkedHashMap<>();
         private final Map<Long, Integer> heights = new HashMap<>();
@@ -129,6 +159,7 @@ public class War {
                     for (int i = 0; i < t.width(); i++)
                         for (int j = 0; j < t.width(); j++) floor.put(List.of(c[0] + i, c[1] + j), t);
             }
+            auto(plan, floorY);
             floor.forEach((c, t) -> {
                 int x = c.get(0), z = c.get(1), y = ground(x, z), bottom = y - t.depth();
                 boolean light = Math.floorMod(x, 5) == 0 && Math.floorMod(z, 5) == 0;
@@ -166,13 +197,14 @@ public class War {
             List<Entity> units = new ArrayList<>();
             for (int[] p : plan) {
                 int tool = p[0] % 16;
-                if (tool < RED) continue;
-                Integer fy = floorY.get(List.of(p[1], p[2]));
+                if (tool < RED || tool == AUTO) continue;
+                Integer fy = forcedY != null ? forcedY : floorY.get(List.of(p[1], p[2]));
                 int y = fy != null ? fy : world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, p[1], p[2]);
                 Entity e;
                 if (tool == RED || tool == BLUE) {
                     SoldierEntity s = new SoldierEntity(SOLDIER, world);
                     s.setSide(tool == RED ? 0 : 1);
+                    s.setRole(p[0] / 16);
                     e = s;
                 } else {
                     TargetEntity t = new TargetEntity(TARGET, world);
@@ -184,6 +216,57 @@ public class War {
                 units.add(e);
             }
             HISTORY.push(new Undo(world, old, units));
+        }
+
+        // автоокоп: сам спускается, уходит под крышу и под землю, выходит наверх
+        private void auto(List<int[]> plan, Map<List<Integer>, Integer> floorY) {
+            List<List<int[]>> paths = new ArrayList<>();
+            int[] last = null;
+            for (int[] p : plan) {
+                if (p[0] % 16 != AUTO) continue;
+                if (last == null || last[3] != p[1] || last[4] != p[2]) paths.add(new ArrayList<>());
+                List<int[]> path = paths.get(paths.size() - 1);
+                List<int[]> cells = line(p);
+                path.addAll(path.isEmpty() ? cells : cells.subList(1, cells.size()));
+                last = p;
+            }
+            // клетка -> {глубина, крыша}
+            Map<List<Integer>, int[]> cells = new LinkedHashMap<>();
+            for (List<int[]> path : paths) {
+                int n = path.size();
+                int[] depth = new int[n];
+                for (int i = 0; i < n; i++) {
+                    int f = i % 48, want = f < 18 ? 3 : f < 30 ? 4 : f < 36 ? 3 : 5;
+                    depth[i] = Math.min(want, Math.min(i + 1, n - i)); // пологие входы на концах
+                }
+                for (int i = 1; i < n; i++) depth[i] = Math.min(depth[i], depth[i - 1] + 1);
+                for (int i = n - 2; i >= 0; i--) depth[i] = Math.min(depth[i], depth[i + 1] + 1);
+                for (int i = 0; i < n; i++) {
+                    int f = i % 48;
+                    int roof = depth[i] >= 3 && (f >= 18 && f < 30 || f >= 36) ? 1 : 0;
+                    for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
+                        cells.put(List.of(path.get(i)[0] + dx, path.get(i)[1] + dz), new int[]{depth[i], roof});
+                }
+            }
+            cells.forEach((c, v) -> {
+                int x = c.get(0), z = c.get(1), y = ground(x, z), bottom = y - v[0];
+                boolean roof = v[1] == 1;
+                boolean light = Math.floorMod(x, 4) == 0 && Math.floorMod(z, 4) == 0;
+                set(x, bottom, z, light ? Blocks.GLOWSTONE : Blocks.SPRUCE_PLANKS);
+                int ceil = roof ? bottom + 3 : y + 2;
+                for (int yy = bottom + 1; yy < ceil; yy++) set(x, yy, z, Blocks.AIR);
+                if (roof) set(x, ceil, z, Blocks.SPRUCE_LOG);
+                floorY.put(c, bottom + 1);
+                for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    int wx = x + d[0], wz = z + d[1];
+                    if (cells.containsKey(List.of(wx, wz))) continue;
+                    int wy = ground(wx, wz);
+                    boolean post = Math.floorMod(wx + wz, 4) == 0;
+                    for (int yy = bottom + 1; yy <= (roof ? ceil - 1 : wy); yy++)
+                        set(wx, yy, wz, post ? Blocks.STRIPPED_SPRUCE_LOG : Blocks.SPRUCE_PLANKS);
+                    if (!roof && !post) set(wx, wy + 1, wz, Blocks.SMOOTH_SANDSTONE_SLAB);
+                }
+            });
         }
 
         // r = половина размера, soil = земля над крышей

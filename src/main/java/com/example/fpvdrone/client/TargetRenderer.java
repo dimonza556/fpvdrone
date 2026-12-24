@@ -22,6 +22,8 @@ public class TargetRenderer extends EntityRenderer<TargetEntity> {
         for (Defs.Box b : e.def().boxes()) {
             m.push();
             m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(b.turret() ? -e.aim() : -yaw));
+            float s = Defs.scale(e.kind());
+            m.scale(s, s, s);
             m.translate(b.x() - b.w() / 2, b.y(), b.z() - b.l() / 2);
             m.scale(b.w(), b.h(), b.l());
             blocks.renderBlockAsEntity(b.block().getDefaultState(), m, v, light, OverlayTexture.DEFAULT_UV);

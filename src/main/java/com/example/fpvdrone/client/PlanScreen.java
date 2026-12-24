@@ -20,9 +20,9 @@ import java.util.*;
 // Карта сверху: север вверху, игрок в центре
 public class PlanScreen extends Screen {
     private static final int SIZE = 96;
-    private static final String[] NAMES = {"Окоп", "Проволока", "Блиндаж", "Гнездо", "Красные", "Синие", "Объект кр.", "Объект син."};
+    private static final String[] NAMES = {"Окоп", "Проволока", "Блиндаж", "Гнездо", "Красные", "Синие", "Объект кр.", "Объект син.", "Авто-окоп"};
     private static int variant;
-    private static final int[] COLORS = {0xFF6B4423, 0xFFBBBBBB, 0xFF3A2A18, 0xFFE0C070, 0xFFE03030, 0xFF3060E0, 0xFFFF8000, 0xFF00D0D0};
+    private static final int[] COLORS = {0xFF6B4423, 0xFFBBBBBB, 0xFF3A2A18, 0xFFE0C070, 0xFFE03030, 0xFF3060E0, 0xFFFF8000, 0xFF00D0D0, 0xFF8B5A2B};
     // каждое действие = список отрезков {инструмент, x1, z1, x2, z2}
     private static final List<List<int[]>> PLAN = new ArrayList<>();
     private static int tool;
@@ -64,29 +64,32 @@ public class PlanScreen extends Screen {
                 variant = 0;
             });
         }
-        button("Тип >>>", 8, () -> variant = (variant + 1) % variants());
-        button("Тип <<<", 9, () -> variant = (variant + variants() - 1) % variants());
-        button("Зигзаг вкл/выкл", 10, () -> zigzag = !zigzag);
-        button("Зеркало вкл/выкл", 11, () -> mirror = !mirror);
-        button("Убрать из плана", 12, () -> { if (!PLAN.isEmpty()) PLAN.remove(PLAN.size() - 1); });
-        button("ПОСТРОИТЬ", 13, this::build);
-        button("Снести стройку", 14, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
+        button("АВТО-КАРТА", 16, this::generate);
+        button("Тип >>>", 9, () -> variant = (variant + 1) % variants());
+        button("Тип <<<", 10, () -> variant = (variant + variants() - 1) % variants());
+        button("Зигзаг вкл/выкл", 11, () -> zigzag = !zigzag);
+        button("Зеркало вкл/выкл", 12, () -> mirror = !mirror);
+        button("Убрать из плана", 13, () -> { if (!PLAN.isEmpty()) PLAN.remove(PLAN.size() - 1); });
+        button("ПОСТРОИТЬ", 14, this::build);
+        button("Снести стройку", 15, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
     }
 
     private static int variants() {
         return tool == War.TRENCH ? Defs.TRENCHES.length : tool == War.BUNKER ? Defs.BUNKERS.length
-                : tool >= War.OBJ_RED ? Defs.OBJECTS.length : 1;
+                : tool == War.AUTO ? 1 : tool >= War.OBJ_RED ? Defs.OBJECTS.length
+                : tool >= War.RED ? Defs.ROLES.length : 1;
     }
 
     private static String variantName() {
         return tool == War.TRENCH ? Defs.TRENCHES[variant].name() : tool == War.BUNKER ? Defs.BUNKERS[variant]
-                : tool >= War.OBJ_RED ? Defs.OBJECTS[variant].name() : "";
+                : tool == War.AUTO ? "" : tool >= War.OBJ_RED ? Defs.OBJECTS[variant].name()
+                : tool >= War.RED ? Defs.ROLES[variant] : "";
     }
 
     private void button(String name, int row, Runnable action) {
         // две колонки, чтобы всё помещалось
         addDrawableChild(ButtonWidget.builder(Text.literal(name), b -> action.run())
-                .dimensions(4, 14 + row * 14, 92, 13).build());
+                .dimensions(4, 12 + row * 13, 92, 12).build());
     }
 
     private int[] toWorld(double mx, double my) {
@@ -98,15 +101,62 @@ public class PlanScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         from = toWorld(mx, my);
+        if (from != null && tool == War.AUTO) PLAN.add(new ArrayList<>()); // новая линия
         return from != null || super.mouseClicked(mx, my, button);
     }
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         int[] to = toWorld(mx, my);
-        if (from != null && to != null) add(from, to);
+        if (from != null && to != null && tool != War.AUTO) add(from, to);
         from = null;
         return super.mouseReleased(mx, my, button);
+    }
+
+    // карандаш: пока тянешь мышь, линия идёт за ней
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        int[] to = toWorld(mx, my);
+        if (tool == War.AUTO && from != null && to != null && !PLAN.isEmpty()
+                && Math.hypot(to[0] - from[0], to[1] - from[1]) >= 3) {
+            List<int[]> stroke = PLAN.get(PLAN.size() - 1);
+            stroke.add(new int[]{War.AUTO, from[0], from[1], to[0], to[1]});
+            from = to;
+        }
+        return true;
+    }
+
+    // целое поле боя: два лагеря, красные на севере, синие на юге
+    private void generate() {
+        PLAN.clear();
+        var r = new Random();
+        for (int side = -1; side <= 1; side += 2) {
+            int team = side < 0 ? 0 : 1, front = cz + side * 14;
+            List<int[]> trench = new ArrayList<>();
+            int px = cx - 40, pz = front;
+            for (int x = cx - 32; x <= cx + 40; x += 8) {
+                int z = front + r.nextInt(7) - 3;
+                trench.add(new int[]{War.AUTO, px, pz, x, z});
+                px = x;
+                pz = z;
+            }
+            PLAN.add(trench);
+            one(War.WIRE, cx - 42, front - side * 6, cx + 42, front - side * 6);
+            for (int[] s : trench) if (r.nextInt(5) > 0)
+                point(War.RED + team + 16 * r.nextInt(Defs.ROLES.length), s[3], s[4]);
+            for (int i = -1; i <= 1; i += 2) point(War.BUNKER + 16 * r.nextInt(3), cx + i * 20, front + side * 9);
+            point(War.NEST, cx + r.nextInt(17) - 8, front - side * 3);
+            for (int i = 0; i < 4; i++)
+                point(War.OBJ_RED + team + 16 * r.nextInt(10), cx - 30 + i * 20, front + side * 20);
+            for (int i = 0; i < 5; i++)
+                point(War.OBJ_RED + team + 16 * (10 + r.nextInt(10)), cx - 32 + i * 16, front + side * 29);
+        }
+    }
+
+    private void point(int code, int x, int z) { one(code, x, z, x, z); }
+
+    private void one(int code, int x1, int z1, int x2, int z2) {
+        PLAN.add(new ArrayList<>(List.of(new int[]{code, x1, z1, x2, z2})));
     }
 
     private void add(int[] a, int[] b) {
@@ -130,7 +180,7 @@ public class PlanScreen extends Screen {
             for (int[] s : new ArrayList<>(action)) {
                 int k = s[0] % 16;
                 // цвет меняется на противоположный: 4<->5, 6<->7
-                int t = (k >= War.RED ? k ^ 1 : k) + s[0] / 16 * 16;
+                int t = (k >= War.RED && k < War.AUTO ? k ^ 1 : k) + s[0] / 16 * 16;
                 action.add(new int[]{t, s[1], 2 * cz - s[2], s[3], 2 * cz - s[4]});
             }
         }
@@ -139,7 +189,7 @@ public class PlanScreen extends Screen {
 
     private void build() {
         var out = PacketByteBufs.create();
-        List<int[]> all = PLAN.stream().flatMap(List::stream).limit(300).toList();
+        List<int[]> all = PLAN.stream().flatMap(List::stream).limit(600).toList();
         out.writeInt(all.size());
         all.forEach(out::writeIntArray);
         ClientPlayNetworking.send(War.BUILD, out);
@@ -160,11 +210,11 @@ public class PlanScreen extends Screen {
             int n = Math.max(1, Math.max(Math.abs(s[3] - s[1]), Math.abs(s[4] - s[2])));
             for (int k = 0; k <= n; k++)
                 dot(ctx, s[1] + (s[3] - s[1]) * k / n, s[2] + (s[4] - s[2]) * k / n,
-                        COLORS[s[0] % 16] & 0xCCFFFFFF, s[0] % 16 == War.WIRE ? 1 : s[0] % 16 == War.BUNKER ? 4 : 2);
+                        COLORS[s[0] % 16] & 0xCCFFFFFF, s[0] % 16 == War.WIRE ? 1 : s[0] % 16 == War.BUNKER ? 4 : s[0] % 16 == War.AUTO ? 3 : 2);
         }
         dot(ctx, cx, cz, 0xFFFFFFFF, 2);
-        ctx.drawTextWithShadow(textRenderer, "Выбрано: " + NAMES[tool] + " " + variantName(), 4, 2, 0xFFFFFF);
-        ctx.drawTextWithShadow(textRenderer, (zigzag ? "Зигзаг " : "") + (mirror ? "Зеркало" : ""), 4, 225, 0xAAFFAA);
+        ctx.drawTextWithShadow(textRenderer, "Выбрано: " + NAMES[tool] + " " + variantName()
+                + (zigzag ? "  [зигзаг]" : "") + (mirror ? "  [зеркало]" : ""), 100, 2, 0xFFFFFF);
         super.render(ctx, mx, my, delta);
     }
 

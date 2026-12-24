@@ -1,39 +1,57 @@
 package com.example.fpvdrone.client;
 
+import com.example.fpvdrone.Defs;
 import com.example.fpvdrone.DroneEntity;
-import com.example.fpvdrone.DroneMod;
+import net.minecraft.block.Block;
+import net.minecraft.block.Blocks;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.entity.EntityRenderer;
 import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.client.render.item.ItemRenderer;
-import net.minecraft.client.render.model.json.ModelTransformationMode;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.item.ItemStack;
 import net.minecraft.screen.PlayerScreenHandler;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.RotationAxis;
 
 public class DroneRenderer extends EntityRenderer<DroneEntity> {
-    private final ItemRenderer items;
-
-    public DroneRenderer(EntityRendererFactory.Context ctx) {
-        super(ctx);
-        items = ctx.getItemRenderer();
-    }
+    public DroneRenderer(EntityRendererFactory.Context ctx) { super(ctx); }
 
     @Override
     public void render(DroneEntity e, float yaw, float delta, MatrixStack m, VertexConsumerProvider v, int light) {
         m.push();
-        m.translate(0, 0.15, 0);
         m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
-        m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90)); // кладём плашмя
-        float k = new float[]{1.4f, 1f, 2f, 1.4f}[e.kind()];
+        float k = new float[]{1.1f, 0.9f, 1.6f, 1.15f}[e.kind()];
         m.scale(k, k, k);
-        items.renderItem(new ItemStack(DroneMod.drone(e.kind())), ModelTransformationMode.FIXED, light,
-                OverlayTexture.DEFAULT_UV, m, v, e.getWorld(), e.getId());
+        // цвет метки зависит от типа дрона
+        Block accent = new Block[]{Blocks.YELLOW_CONCRETE, Blocks.ORANGE_CONCRETE,
+                Blocks.BROWN_CONCRETE, Blocks.LIME_CONCRETE}[e.kind()];
+        for (Defs.Box b : Defs.DRONE)
+            box(m, v, light, b.block() == Blocks.YELLOW_CONCRETE ? accent : b.block(),
+                    b.x(), b.y(), b.z(), b.w(), b.h(), b.l());
+        if (e.kind() == 2) box(m, v, light, Blocks.BARREL, 0, -0.08f, 0, 0.2f, 0.15f, 0.2f);
+        // винты
+        float spin = (e.age + delta) * 97;
+        for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2) {
+            m.push();
+            m.translate(sx * 0.27, 0.2, sz * 0.27);
+            m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(spin * sx * sz));
+            box(m, v, light, Blocks.BLACK_CONCRETE, 0, 0, 0, 0.34f, 0.008f, 0.035f);
+            box(m, v, light, Blocks.GRAY_CONCRETE, 0, 0.005f, 0, 0.05f, 0.02f, 0.05f);
+            m.pop();
+        }
         m.pop();
         super.render(e, yaw, delta, m, v, light);
+    }
+
+    private static void box(MatrixStack m, VertexConsumerProvider v, int light, Block block,
+                            float x, float y, float z, float w, float h, float l) {
+        m.push();
+        m.translate(x - w / 2, y, z - l / 2);
+        m.scale(w, h, l);
+        MinecraftClient.getInstance().getBlockRenderManager()
+                .renderBlockAsEntity(block.getDefaultState(), m, v, light, OverlayTexture.DEFAULT_UV);
+        m.pop();
     }
 
     @Override
