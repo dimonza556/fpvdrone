@@ -220,8 +220,9 @@ public class PlanScreen extends Screen {
                 one(War.WIRE, a[0], a[1] - side * 7, b[0], b[1] - side * 7);
             }
             // пулемёты на самых высоких точках передовой
+            int nestShift = side * 3;
             front.stream().sorted(Comparator.comparingInt(p -> -height(p[0], p[1]))).limit(2 + r.nextInt(2))
-                    .forEach(p -> point(War.NEST, p[0], p[1] - side * 3));
+                .forEach(p -> point(War.NEST, p[0], p[1] - nestShift));
             for (int i = 0; i < front.size(); i++)
                 point(War.RED + team + 16 * (i < 5 ? i : r.nextInt(5)), front.get(i)[0], front.get(i)[1]);
             for (int i = -1; i <= 1; i += 2)
