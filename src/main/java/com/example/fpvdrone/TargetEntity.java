@@ -90,6 +90,9 @@ public class TargetEntity extends Entity {
             discard();
             return true;
         }
+        // технику (первые 10 видов) не берут пули, кулаки и гранаты
+        if (kind() <= 9 && (source.getSource() instanceof PlayerEntity
+                || source.getSource() instanceof GrenadeEntity)) return false;
         taken += amount;
         if (taken >= def().hp()) {
             dead = true;

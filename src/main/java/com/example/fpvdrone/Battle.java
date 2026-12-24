@@ -93,6 +93,7 @@ public class Battle {
             p.changeGameMode(GameMode.SURVIVAL);
             for (Item item : new Item[]{War.RIFLE, War.TABLET, DroneMod.HELMET, DroneMod.DRONE, DroneMod.DRONE, DroneMod.DRONE})
                 p.getInventory().insertStack(new ItemStack(item));
+            p.getInventory().insertStack(new ItemStack(War.GRENADE, 4));
         }
         say(server, vsBot ? "Бой против бота начался! Ты за синих" : "Бой начался!");
         sync(server);

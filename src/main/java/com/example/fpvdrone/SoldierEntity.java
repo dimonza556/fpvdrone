@@ -202,6 +202,9 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         }
 
         @Override
+        public boolean shouldRunEveryTick() { return true; }
+
+        @Override
         public void tick() {
             if (age % 10 == 0) getNavigation().startMovingTo(leader, 1.2);
         }
@@ -218,6 +221,9 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
 
         @Override
         public void start() { fails = 0; }
+
+        @Override
+        public boolean shouldRunEveryTick() { return true; }
 
         @Override
         public void tick() {

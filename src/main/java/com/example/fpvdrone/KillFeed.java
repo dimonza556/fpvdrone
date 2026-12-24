@@ -30,6 +30,7 @@ public class KillFeed {
         String weapon = "взрыв";
         Entity direct = source == null ? null : source.getSource();
         if (direct instanceof DroneEntity) weapon = "FPV-дрон";
+        else if (direct instanceof GrenadeEntity) weapon = "граната";
         else if (direct instanceof TargetEntity t) weapon = t.def().name();
         else if (killer instanceof TargetEntity t) weapon = t.def().name() + ": турель";
         else if (killer instanceof SoldierEntity s)

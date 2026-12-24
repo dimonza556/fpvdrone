@@ -17,6 +17,8 @@ public class WarClient {
         BlockRenderLayerMap.INSTANCE.putBlock(War.WIRE_BLOCK, RenderLayer.getCutout());
         EntityRendererRegistry.register(War.SOLDIER, SoldierRenderer::new);
         EntityRendererRegistry.register(War.TARGET, TargetRenderer::new);
+        EntityRendererRegistry.register(War.GRENADE_ENTITY,
+                net.minecraft.client.render.entity.FlyingItemEntityRenderer::new);
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((ctx, delta) -> {
             var mc = MinecraftClient.getInstance();
             var eye = mc.getCameraEntity(); // с дрона считаем вокруг дрона

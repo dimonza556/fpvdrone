@@ -106,7 +106,9 @@ public class PlanScreen extends Screen {
         out.writeInt(command);
         out.writeInt(x);
         out.writeInt(z);
-        out.writeIntArray(selected.stream().mapToInt(Integer::intValue).limit(100).toArray());
+        out.writeIntArray(selected.isEmpty()
+                ? mine().stream().mapToInt(e -> e.getId()).limit(100).toArray()
+                : selected.stream().mapToInt(Integer::intValue).limit(100).toArray());
         ClientPlayNetworking.send(Battle.ORDER, out);
     }
 
