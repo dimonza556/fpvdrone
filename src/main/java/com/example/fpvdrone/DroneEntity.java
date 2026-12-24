@@ -41,7 +41,13 @@ public class DroneEntity extends Entity {
 
     public int kind() { return dataTracker.get(KIND); }
     public void setKind(int k) { dataTracker.set(KIND, k); }
-    public double range() { return kind() == 3 ? 120 : DroneMod.RANGE; }
+    public double range() { return (kind() == 3 ? 120 : DroneMod.RANGE) + (linked() ? 45 : 0); }
+
+    // рядом разведчик = хорошая связь
+    public boolean linked() {
+        return !getWorld().getEntitiesByClass(TargetEntity.class, getBoundingBox().expand(48, 80, 48),
+                t -> t.kind() == Defs.RECON).isEmpty();
+    }
     private double accel() { return new double[]{ACCEL, 0.055, 0.025, ACCEL}[kind()]; }
 
     private UUID owner;
@@ -104,7 +110,7 @@ public class DroneEntity extends Entity {
 
         // Моб на пути: взрыв
         if (flying && !getWorld().getOtherEntities(this, getBoundingBox().stretch(v).expand(0.25),
-                e -> e instanceof MobEntity && e.isAlive()).isEmpty()) {
+                e -> (e instanceof MobEntity || e instanceof TargetEntity) && e.isAlive()).isEmpty()) {
             explode();
             return;
         }

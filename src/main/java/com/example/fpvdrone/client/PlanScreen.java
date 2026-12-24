@@ -1,5 +1,6 @@
 package com.example.fpvdrone.client;
 
+import com.example.fpvdrone.Defs;
 import com.example.fpvdrone.DroneMod;
 import com.example.fpvdrone.War;
 import net.minecraft.client.texture.NativeImage;
@@ -19,8 +20,9 @@ import java.util.*;
 // Карта сверху: север вверху, игрок в центре
 public class PlanScreen extends Screen {
     private static final int SIZE = 96;
-    private static final String[] NAMES = {"Окоп", "Проволока", "Блиндаж", "Гнездо", "Красные", "Синие"};
-    private static final int[] COLORS = {0xFF6B4423, 0xFFBBBBBB, 0xFF3A2A18, 0xFFE0C070, 0xFFE03030, 0xFF3060E0};
+    private static final String[] NAMES = {"Окоп", "Проволока", "Блиндаж", "Гнездо", "Красные", "Синие", "Объект кр.", "Объект син."};
+    private static int variant;
+    private static final int[] COLORS = {0xFF6B4423, 0xFFBBBBBB, 0xFF3A2A18, 0xFFE0C070, 0xFFE03030, 0xFF3060E0, 0xFFFF8000, 0xFF00D0D0};
     // каждое действие = список отрезков {инструмент, x1, z1, x2, z2}
     private static final List<List<int[]>> PLAN = new ArrayList<>();
     private static int tool;
@@ -57,18 +59,34 @@ public class PlanScreen extends Screen {
         top = (height - SIZE * cell) / 2;
         for (int i = 0; i < NAMES.length; i++) {
             int t = i;
-            button(NAMES[i], i, () -> tool = t);
+            button(NAMES[i], i, () -> {
+                tool = t;
+                variant = 0;
+            });
         }
-        button("Зигзаг вкл/выкл", 6, () -> zigzag = !zigzag);
-        button("Зеркало вкл/выкл", 7, () -> mirror = !mirror);
-        button("Убрать из плана", 8, () -> { if (!PLAN.isEmpty()) PLAN.remove(PLAN.size() - 1); });
-        button("ПОСТРОИТЬ", 9, this::build);
-        button("Снести стройку", 10, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
+        button("Тип >>>", 8, () -> variant = (variant + 1) % variants());
+        button("Тип <<<", 9, () -> variant = (variant + variants() - 1) % variants());
+        button("Зигзаг вкл/выкл", 10, () -> zigzag = !zigzag);
+        button("Зеркало вкл/выкл", 11, () -> mirror = !mirror);
+        button("Убрать из плана", 12, () -> { if (!PLAN.isEmpty()) PLAN.remove(PLAN.size() - 1); });
+        button("ПОСТРОИТЬ", 13, this::build);
+        button("Снести стройку", 14, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
+    }
+
+    private static int variants() {
+        return tool == War.TRENCH ? Defs.TRENCHES.length : tool == War.BUNKER ? Defs.BUNKERS.length
+                : tool >= War.OBJ_RED ? Defs.OBJECTS.length : 1;
+    }
+
+    private static String variantName() {
+        return tool == War.TRENCH ? Defs.TRENCHES[variant].name() : tool == War.BUNKER ? Defs.BUNKERS[variant]
+                : tool >= War.OBJ_RED ? Defs.OBJECTS[variant].name() : "";
     }
 
     private void button(String name, int row, Runnable action) {
+        // две колонки, чтобы всё помещалось
         addDrawableChild(ButtonWidget.builder(Text.literal(name), b -> action.run())
-                .dimensions(4, 14 + row * 19, 92, 18).build());
+                .dimensions(4, 14 + row * 14, 92, 13).build());
     }
 
     private int[] toWorld(double mx, double my) {
@@ -94,7 +112,7 @@ public class PlanScreen extends Screen {
     private void add(int[] a, int[] b) {
         List<int[]> action = new ArrayList<>();
         if (tool >= War.BUNKER) {
-            action.add(new int[]{tool, b[0], b[1], b[0], b[1]});
+            action.add(new int[]{tool + 16 * variant, b[0], b[1], b[0], b[1]});
         } else {
             double dx = b[0] - a[0], dz = b[1] - a[1], len = Math.max(1, Math.hypot(dx, dz));
             int parts = tool == War.TRENCH && zigzag ? Math.max(1, (int) (len / 6)) : 1;
@@ -103,14 +121,16 @@ public class PlanScreen extends Screen {
                 int off = k == parts ? 0 : (k % 2 == 0 ? -2 : 2);
                 int x = (int) Math.round(a[0] + dx * k / parts - dz / len * off);
                 int z = (int) Math.round(a[1] + dz * k / parts + dx / len * off);
-                action.add(new int[]{tool, px, pz, x, z});
+                action.add(new int[]{tool + 16 * variant, px, pz, x, z});
                 px = x;
                 pz = z;
             }
         }
         if (mirror) { // копия для противника по другую сторону от центра
             for (int[] s : new ArrayList<>(action)) {
-                int t = s[0] == War.RED ? War.BLUE : s[0] == War.BLUE ? War.RED : s[0];
+                int k = s[0] % 16;
+                // цвет меняется на противоположный: 4<->5, 6<->7
+                int t = (k >= War.RED ? k ^ 1 : k) + s[0] / 16 * 16;
                 action.add(new int[]{t, s[1], 2 * cz - s[2], s[3], 2 * cz - s[4]});
             }
         }
@@ -140,10 +160,10 @@ public class PlanScreen extends Screen {
             int n = Math.max(1, Math.max(Math.abs(s[3] - s[1]), Math.abs(s[4] - s[2])));
             for (int k = 0; k <= n; k++)
                 dot(ctx, s[1] + (s[3] - s[1]) * k / n, s[2] + (s[4] - s[2]) * k / n,
-                        COLORS[s[0]] & 0xCCFFFFFF, s[0] == War.WIRE ? 1 : s[0] == War.BUNKER ? 4 : 2);
+                        COLORS[s[0] % 16] & 0xCCFFFFFF, s[0] % 16 == War.WIRE ? 1 : s[0] % 16 == War.BUNKER ? 4 : 2);
         }
         dot(ctx, cx, cz, 0xFFFFFFFF, 2);
-        ctx.drawTextWithShadow(textRenderer, "Выбрано: " + NAMES[tool], 4, 2, 0xFFFFFF);
+        ctx.drawTextWithShadow(textRenderer, "Выбрано: " + NAMES[tool] + " " + variantName(), 4, 2, 0xFFFFFF);
         ctx.drawTextWithShadow(textRenderer, (zigzag ? "Зигзаг " : "") + (mirror ? "Зеркало" : ""), 4, 225, 0xAAFFAA);
         super.render(ctx, mx, my, delta);
     }

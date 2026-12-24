@@ -24,6 +24,7 @@ public class WarClient {
                 return DroneMod.id("textures/entity/soldier" + e.side() + ".png");
             }
         });
+        EntityRendererRegistry.register(War.TARGET, TargetRenderer::new);
         UseItemCallback.EVENT.register((player, world, hand) -> {
             var stack = player.getStackInHand(hand);
             if (world.isClient && stack.isOf(War.TABLET)) {

@@ -38,7 +38,8 @@ public class DroneHud {
         }
         double dist = drone.distanceTo(mc.player);
         float bad = (float) Math.min(1, dist / drone.range());
-        noise(ctx, w, h, bad * bad);
+        noise(ctx, w, h, drone.linked() ? 0 : bad * bad);
+        if (drone.linked()) text(ctx, "LINK", 6, 40);
 
         // лопасти
         int jitter = RND.nextInt(3) - 1;

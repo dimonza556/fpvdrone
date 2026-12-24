@@ -1,6 +1,8 @@
 package com.example.fpvdrone;
 
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.item.ItemStack;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.ai.RangedAttackMob;
 import net.minecraft.entity.ai.goal.*;
@@ -32,6 +34,15 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
 
     public int side() { return dataTracker.get(SIDE); }
     public void setSide(int s) { dataTracker.set(SIDE, s); }
+
+    @Override
+    public void tickMovement() {
+        super.tickMovement();
+        if (!getWorld().isClient && getMainHandStack().isEmpty()) {
+            equipStack(EquipmentSlot.MAINHAND, new ItemStack(War.RIFLE));
+            setEquipmentDropChance(EquipmentSlot.MAINHAND, 0);
+        }
+    }
 
     @Override
     protected void initDataTracker() {
