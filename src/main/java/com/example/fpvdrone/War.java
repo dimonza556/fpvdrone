@@ -18,7 +18,7 @@ import java.util.*;
 
 // Планшет командира: строит план, присланный с карты
 public class War {
-    public static final Identifier BUILD = DroneMod.id("build"), UNDO = DroneMod.id("undo");
+    public static final Identifier BUILD = DroneMod.id("build"), UNDO = DroneMod.id("undo"), MAP = DroneMod.id("map");
     public static final int TRENCH = 0, WIRE = 1, BUNKER = 2, NEST = 3, RED = 4, BLUE = 5, OBJ_RED = 6, OBJ_BLUE = 7, AUTO = 8;
     private static final List<Item> PLACEABLE = new ArrayList<>();
 
@@ -93,6 +93,10 @@ public class War {
 
     private record Undo(ServerWorld world, LinkedHashMap<BlockPos, BlockState> blocks, List<Entity> units) {}
 
+    static void remember(ServerWorld world, LinkedHashMap<BlockPos, BlockState> blocks, List<Entity> units) {
+        HISTORY.push(new Undo(world, blocks, units));
+    }
+
     static void init() {
         KillFeed.init();
         Gun.init();
@@ -117,6 +121,15 @@ public class War {
                 plan.removeIf(p -> Math.abs(p[1] - player.getBlockX()) > 120 || Math.abs(p[2] - player.getBlockZ()) > 120
                         || Math.abs(p[3] - player.getBlockX()) > 120 || Math.abs(p[4] - player.getBlockZ()) > 120);
                 new Builder(player.getServerWorld()).build(plan);
+            });
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(MAP, (server, player, handler, buf, sender) -> {
+            int map = buf.readInt(), x = buf.readInt(), z = buf.readInt();
+            server.execute(() -> {
+                if (!player.isCreative() || map < 0 || map >= Maps.NAMES.length
+                        || Math.abs(x - player.getBlockX()) > 16 || Math.abs(z - player.getBlockZ()) > 16) return;
+                Maps.build(player, map, x, z);
             });
         });
 

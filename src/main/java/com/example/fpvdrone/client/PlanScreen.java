@@ -7,6 +7,7 @@ import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.math.Box;
 import com.example.fpvdrone.DroneMod;
+import com.example.fpvdrone.Maps;
 import com.example.fpvdrone.War;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
@@ -38,7 +39,7 @@ public class PlanScreen extends Screen {
     private static NativeImageBackedTexture texture;
     private int cx, cz, left, top, cell;
     private int[] from;
-    private static boolean strategy;
+    private static boolean strategy, maps;
     private final Set<Integer> selected = new HashSet<>();
 
     public PlanScreen() { super(Text.literal("Планшет командира")); }
@@ -68,6 +69,21 @@ public class PlanScreen extends Screen {
             strategy = !strategy;
             clearAndInit();
         });
+        if (maps && !strategy) {
+            for (int i = 0; i < Maps.NAMES.length; i++) {
+                int id = i;
+                button(Maps.NAMES[i], i + 2, () -> {
+                    map(id);
+                    close();
+                });
+            }
+            button("Снести карту", 6, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
+            button("<<< Назад", 8, () -> {
+                maps = false;
+                clearAndInit();
+            });
+            return;
+        }
         if (strategy) {
             button("Выбрать всех", 2, () -> mine().forEach(e -> selected.add(e.getId())));
             button("Стоять", 3, () -> order(Battle.HOLD, cx, cz));
@@ -85,7 +101,10 @@ public class PlanScreen extends Screen {
                 variant = 0;
             });
         }
-        button("АВТО-КАРТА", 17, this::generate);
+        button("КАРТЫ >>>", 17, () -> {
+            maps = true;
+            clearAndInit();
+        });
         button("Тип >>>", 10, () -> variant = (variant + 1) % variants());
         button("Тип <<<", 11, () -> variant = (variant + variants() - 1) % variants());
         button("Зигзаг вкл/выкл", 12, () -> zigzag = !zigzag);
@@ -115,13 +134,13 @@ public class PlanScreen extends Screen {
     private void battle(boolean bot) {
         if (BattleClient.active) return;
         int x = cx, z = cz;
-        generate();
-        build(); // строим карту, затем запускаем бой
+        map(0); // строим карту, затем запускаем бой
         var out = PacketByteBufs.create();
         out.writeBoolean(bot);
         out.writeInt(x);
         out.writeInt(z);
         ClientPlayNetworking.send(Battle.START, out);
+        close();
     }
 
     private static int variants() {
@@ -190,101 +209,13 @@ public class PlanScreen extends Screen {
         return true;
     }
 
-    private final List<int[]> used = new ArrayList<>(); // занятые места
-
-    private int height(int x, int z) {
-        var w = client.world;
-        int y = w.getTopY(Heightmap.Type.MOTION_BLOCKING, x, z) - 1;
-        while (y > w.getBottomY() && (w.getBlockState(new BlockPos(x, y, z)).isIn(BlockTags.LOGS)
-                || w.getBlockState(new BlockPos(x, y, z)).isIn(BlockTags.LEAVES))) y--;
-        return y;
+    private void map(int id) {
+        var out = PacketByteBufs.create();
+        out.writeInt(id);
+        out.writeInt(cx);
+        out.writeInt(cz);
+        ClientPlayNetworking.send(War.MAP, out);
     }
-
-    private boolean water(int x, int z) {
-        return !client.world.getFluidState(new BlockPos(x, height(x, z), z)).isEmpty();
-    }
-
-    // поле боя под местность: линии идут по гребням и обходят воду, объекты ищут ровное место
-    private void generate() {
-        PLAN.clear();
-        used.clear();
-        var r = new Random();
-        for (int side = -1; side <= 1; side += 2) {
-            int team = side < 0 ? 0 : 1, obj = War.OBJ_RED + team;
-            List<int[]> front = path(cx - 40, cz + side * 16, 11, r);
-            List<int[]> back = path(cx - 24, cz + side * 29, 7, r);
-            for (int i : new int[]{1 + r.nextInt(2), 4 + r.nextInt(2)}) { // ходы сообщения
-                int[] a = back.get(i), b = front.get(i + 2);
-                one(War.AUTO, a[0], a[1], b[0], b[1]);
-            }
-            for (int x = -42; x < 40; x += 28) { // проволока повторяет изгиб передовой, с проходами
-                int[] a = front.get((x + 42) / 8), b = front.get(Math.min(10, (x + 42) / 8 + 2));
-                one(War.WIRE, a[0], a[1] - side * 7, b[0], b[1] - side * 7);
-            }
-            // пулемёты на самых высоких точках передовой
-            int nestShift = side * 3;
-            front.stream().sorted(Comparator.comparingInt(p -> -height(p[0], p[1]))).limit(2 + r.nextInt(2))
-                .forEach(p -> point(War.NEST, p[0], p[1] - nestShift));
-            for (int i = 0; i < front.size(); i++)
-                point(War.RED + team + 16 * (i < 5 ? i : r.nextInt(5)), front.get(i)[0], front.get(i)[1]);
-            for (int i = -1; i <= 1; i += 2)
-                spot(War.BUNKER + 16 * r.nextInt(3), cx + i * 34, cz + side * 29, 5);
-            for (int i = 0; i < 3 + r.nextInt(3); i++)
-                spot(obj + 16 * new int[]{0, 1, 3, 4, 5}[r.nextInt(5)], cx - 32 + i * 16, cz + side * 37, 6);
-            int[] rear = {19, 11, 15, 16, 12, 17, 18};
-            for (int i = 0; i < rear.length; i++)
-                spot(obj + 16 * rear[i], cx - 36 + i * 12, cz + side * 44, 3);
-            spot(obj + 16 * Defs.RECON, cx + 38, cz + side * 38, 3);
-        }
-    }
-
-    // ломаная линия: каждый следующий узел выбирается по рельефу
-    private List<int[]> path(int startX, int baseZ, int count, Random r) {
-        List<int[]> nodes = new ArrayList<>(), segments = new ArrayList<>();
-        int z = baseZ;
-        for (int i = 0; i < count; i++) {
-            int x = startX + i * 8, best = z;
-            double bestCost = Double.MAX_VALUE;
-            int prev = i == 0 ? height(x, baseZ) : height(x - 8, z);
-            for (int c = baseZ - 5; c <= baseZ + 5; c++) {
-                int h = height(x, c);
-                double cost = Math.abs(h - prev) * 3 + Math.abs(c - z) * 0.6 - (h - prev)
-                        + (water(x, c) ? 100 : 0) + r.nextDouble() * 2;
-                if (cost < bestCost) {
-                    bestCost = cost;
-                    best = c;
-                }
-            }
-            z = best;
-            nodes.add(new int[]{x, z});
-            if (i > 0) segments.add(new int[]{War.AUTO, x - 8, nodes.get(i - 1)[1], x, z});
-        }
-        PLAN.add(segments);
-        return nodes;
-    }
-
-    // ставит объект на самое ровное сухое место рядом с желаемым
-    private void spot(int code, int x, int z, int search) {
-        int bx = x, bz = z;
-        double bestCost = Double.MAX_VALUE;
-        for (int px = x - search; px <= x + search; px += 2) for (int pz = z - 3; pz <= z + 3; pz += 2) {
-            int h = height(px, pz);
-            double cost = Math.hypot(px - x, pz - z) * 0.3 + (water(px, pz) ? 100 : 0);
-            for (int[] d : new int[][]{{3, 0}, {-3, 0}, {0, 3}, {0, -3}})
-                cost += Math.abs(height(px + d[0], pz + d[1]) - h) * 4;
-            for (int[] u : used) if (Math.hypot(px - u[0], pz - u[1]) < 7) cost += 80;
-            if (cost < bestCost) {
-                bestCost = cost;
-                bx = px;
-                bz = pz;
-            }
-        }
-        if (water(bx, bz)) return; // кругом вода: пропускаем
-        used.add(new int[]{bx, bz});
-        point(code, bx, bz);
-    }
-
-    private void point(int code, int x, int z) { one(code, x, z, x, z); }
 
     private void one(int code, int x1, int z1, int x2, int z2) {
         PLAN.add(new ArrayList<>(List.of(new int[]{code, x1, z1, x2, z2})));
