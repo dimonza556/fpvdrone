@@ -27,6 +27,7 @@ public class DroneClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        WarClient.init();
         BlockRenderLayerMap.INSTANCE.putBlock(DroneMod.GATE, RenderLayer.getCutout());
         KeyBinding acroKey = bind("acro", GLFW.GLFW_KEY_V), rollKey = bind("roll", GLFW.GLFW_KEY_Z),
                 flipKey = bind("flip", GLFW.GLFW_KEY_X);

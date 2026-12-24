@@ -54,6 +54,7 @@ public class DroneMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        War.init();
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> {
             g.add(DRONE);
             g.add(RACER);

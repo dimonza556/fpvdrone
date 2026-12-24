@@ -1,0 +1,140 @@
+package com.example.fpvdrone.client;
+
+import com.example.fpvdrone.War;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.Heightmap;
+
+import java.util.*;
+
+// Карта сверху: север вверху, игрок в центре
+public class PlanScreen extends Screen {
+    private static final int SIZE = 96;
+    private static final String[] NAMES = {"Окоп", "Проволока", "Блиндаж", "Гнездо", "Красные", "Синие"};
+    private static final int[] COLORS = {0xFF6B4423, 0xFFBBBBBB, 0xFF3A2A18, 0xFFE0C070, 0xFFE03030, 0xFF3060E0};
+    // каждое действие = список отрезков {инструмент, x1, z1, x2, z2}
+    private static final List<List<int[]>> PLAN = new ArrayList<>();
+    private static int tool;
+    private static boolean zigzag = true, mirror;
+
+    private final int[] map = new int[SIZE * SIZE];
+    private int cx, cz, left, top, cell;
+    private int[] from;
+
+    public PlanScreen() { super(Text.literal("Планшет командира")); }
+
+    @Override
+    protected void init() {
+        var world = client.world;
+        cx = client.player.getBlockX();
+        cz = client.player.getBlockZ();
+        for (int i = 0; i < SIZE; i++) for (int j = 0; j < SIZE; j++) {
+            int x = cx - SIZE / 2 + i, z = cz - SIZE / 2 + j;
+            BlockPos p = new BlockPos(x, world.getTopY(Heightmap.Type.WORLD_SURFACE, x, z) - 1, z);
+            map[i * SIZE + j] = 0xFF000000 | world.getBlockState(p).getMapColor(world, p).color;
+        }
+        cell = Math.max(1, Math.min((height - 10) / SIZE, (width - 110) / SIZE));
+        left = 100 + (width - 100 - SIZE * cell) / 2;
+        top = (height - SIZE * cell) / 2;
+        for (int i = 0; i < NAMES.length; i++) {
+            int t = i;
+            button(NAMES[i], i, () -> tool = t);
+        }
+        button("Зигзаг вкл/выкл", 6, () -> zigzag = !zigzag);
+        button("Зеркало вкл/выкл", 7, () -> mirror = !mirror);
+        button("Убрать из плана", 8, () -> { if (!PLAN.isEmpty()) PLAN.remove(PLAN.size() - 1); });
+        button("ПОСТРОИТЬ", 9, this::build);
+        button("Снести стройку", 10, () -> ClientPlayNetworking.send(War.UNDO, PacketByteBufs.create()));
+    }
+
+    private void button(String name, int row, Runnable action) {
+        addDrawableChild(ButtonWidget.builder(Text.literal(name), b -> action.run())
+                .dimensions(4, 14 + row * 19, 92, 18).build());
+    }
+
+    private int[] toWorld(double mx, double my) {
+        int i = (int) Math.floor((mx - left) / cell), j = (int) Math.floor((my - top) / cell);
+        if (i < 0 || j < 0 || i >= SIZE || j >= SIZE) return null;
+        return new int[]{cx - SIZE / 2 + i, cz - SIZE / 2 + j};
+    }
+
+    @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        from = toWorld(mx, my);
+        return from != null || super.mouseClicked(mx, my, button);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        int[] to = toWorld(mx, my);
+        if (from != null && to != null) add(from, to);
+        from = null;
+        return super.mouseReleased(mx, my, button);
+    }
+
+    private void add(int[] a, int[] b) {
+        List<int[]> action = new ArrayList<>();
+        if (tool >= War.BUNKER) {
+            action.add(new int[]{tool, b[0], b[1], b[0], b[1]});
+        } else {
+            double dx = b[0] - a[0], dz = b[1] - a[1], len = Math.max(1, Math.hypot(dx, dz));
+            int parts = tool == War.TRENCH && zigzag ? Math.max(1, (int) (len / 6)) : 1;
+            int px = a[0], pz = a[1];
+            for (int k = 1; k <= parts; k++) {
+                int off = k == parts ? 0 : (k % 2 == 0 ? -2 : 2);
+                int x = (int) Math.round(a[0] + dx * k / parts - dz / len * off);
+                int z = (int) Math.round(a[1] + dz * k / parts + dx / len * off);
+                action.add(new int[]{tool, px, pz, x, z});
+                px = x;
+                pz = z;
+            }
+        }
+        if (mirror) { // копия для противника по другую сторону от центра
+            for (int[] s : new ArrayList<>(action)) {
+                int t = s[0] == War.RED ? War.BLUE : s[0] == War.BLUE ? War.RED : s[0];
+                action.add(new int[]{t, s[1], 2 * cz - s[2], s[3], 2 * cz - s[4]});
+            }
+        }
+        PLAN.add(action);
+    }
+
+    private void build() {
+        var out = PacketByteBufs.create();
+        List<int[]> all = PLAN.stream().flatMap(List::stream).limit(300).toList();
+        out.writeInt(all.size());
+        all.forEach(out::writeIntArray);
+        ClientPlayNetworking.send(War.BUILD, out);
+        PLAN.clear();
+        close();
+    }
+
+    private void dot(DrawContext ctx, int x, int z, int color, int size) {
+        int px = left + (x - cx + SIZE / 2) * cell, py = top + (z - cz + SIZE / 2) * cell;
+        ctx.fill(px, py, px + size * cell, py + size * cell, color);
+    }
+
+    @Override
+    public void render(DrawContext ctx, int mx, int my, float delta) {
+        renderBackground(ctx);
+        for (int i = 0; i < SIZE; i++) for (int j = 0; j < SIZE; j++)
+            ctx.fill(left + i * cell, top + j * cell, left + (i + 1) * cell, top + (j + 1) * cell, map[i * SIZE + j]);
+        for (var action : PLAN) for (int[] s : action) {
+            int n = Math.max(1, Math.max(Math.abs(s[3] - s[1]), Math.abs(s[4] - s[2])));
+            for (int k = 0; k <= n; k++)
+                dot(ctx, s[1] + (s[3] - s[1]) * k / n, s[2] + (s[4] - s[2]) * k / n,
+                        COLORS[s[0]] & 0xCCFFFFFF, s[0] == War.WIRE ? 1 : s[0] == War.BUNKER ? 4 : 2);
+        }
+        dot(ctx, cx, cz, 0xFFFFFFFF, 2);
+        ctx.drawTextWithShadow(textRenderer, "Выбрано: " + NAMES[tool], 4, 2, 0xFFFFFF);
+        ctx.drawTextWithShadow(textRenderer, (zigzag ? "Зигзаг " : "") + (mirror ? "Зеркало" : ""), 4, 225, 0xAAFFAA);
+        super.render(ctx, mx, my, delta);
+    }
+
+    @Override
+    public boolean shouldPause() { return false; }
+}
