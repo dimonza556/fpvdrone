@@ -32,6 +32,8 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
     private static final TrackedData<Integer> ROLE =
             DataTracker.registerData(SoldierEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private int nextShot;
+    private LivingEntity aimed; // в кого целится
+    private int readyAt, lastSeen;
     private boolean follow;
     private BlockPos order;
 
@@ -132,7 +134,7 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         public void tick() {
             LivingEntity t = getTarget();
             if (t == null) return;
-            getLookControl().lookAt(t, 30, 30);
+            getLookControl().lookAt(t, 12, 12);
             boolean sees = canSee(t);
             double range = role() == 2 ? 40 : 20;
             if (!sees || distanceTo(t) > range) {
@@ -288,19 +290,32 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         public boolean shouldContinue() { return !getNavigation().isIdle(); }
     }
 
-    // выстрел: мгновенное попадание, если цель видно
+    // выстрел: сначала реакция на новую цель, потом стрельба с промахами
     @Override
     public void attack(LivingEntity target, float pull) {
         int r = role();
-        if (age < nextShot || !canSee(target) || r != 2 && distanceTo(target) > 28) return;
-        nextShot = age + new int[]{20, 6, 50, 70, 30}[r];
-        playSound(SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST, 1.5f, r == 2 ? 0.8f : 1.4f);
-        if (r == 3) {
-            getWorld().createExplosion(this, target.getX(), target.getY(), target.getZ(), 1.8f, false,
-                    World.ExplosionSourceType.NONE);
-        } else if (random.nextFloat() < (r == 2 ? 0.8f : 0.6f)) {
-            target.damage(getDamageSources().mobAttack(this), new float[]{4, 2, 14, 0, 2}[r]);
+        if (!canSee(target)) return;
+        // новая цель или пропадала из виду: около секунды на реакцию, снайперу дольше
+        if (target != aimed || age - lastSeen > 20) {
+            aimed = target;
+            readyAt = age + 16 + random.nextInt(12) + (r == 2 ? 20 : 0);
         }
+        lastSeen = age;
+        if (age < readyAt || age < nextShot || r != 2 && distanceTo(target) > 28) return;
+        nextShot = age + new int[]{30, 10, 80, 90, 40}[r] + random.nextInt(8);
+        playSound(SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST, 1.5f, r == 2 ? 0.8f : 1.4f);
+        if (r == 3) { // гранатомёт ложится рядом, а не точно в цель
+            getWorld().createExplosion(this, target.getX() + random.nextGaussian() * 2, target.getY(),
+                    target.getZ() + random.nextGaussian() * 2, 1.8f, false, World.ExplosionSourceType.NONE);
+            return;
+        }
+        float chance = new float[]{0.35f, 0.2f, 0.45f, 0, 0.3f}[r];
+        if (r != 2) chance *= 1 - distanceTo(target) / 50; // вдали мажут чаще
+        boolean moving = target instanceof PlayerEntity p ? Gun.movement(p) > 0.3f
+                : target.getVelocity().horizontalLengthSquared() > 0.003;
+        if (moving) chance *= 0.5f;
+        if (random.nextFloat() < chance)
+            target.damage(getDamageSources().mobAttack(this), new float[]{3, 2, 10, 0, 2}[r]);
     }
 
     // медик подлечивает своих
