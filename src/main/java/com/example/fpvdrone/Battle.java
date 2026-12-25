@@ -40,8 +40,8 @@ public class Battle {
     public static final int TICKETS = 0, CAPTURE = 1, BOMB = 2, WAVES = 3;
     public static final String[] MODES = {"Бой на очки", "Захват точек", "Бомба", "Волны"};
     public static final String[] SHOP = {"Автомат", "Снайперка", "Гранаты x2", "FPV-шлем", "Дрон",
-            "Дрон-бомбардир", "Противотанковый дрон", "Антидроновое ружьё", "Машина РЭБ", "Аптечка", "Боец"};
-    public static final int[] PRICES = {1500, 3000, 400, 500, 800, 2000, 2500, 1200, 2500, 600, 1000};
+            "Дрон-бомбардир", "Противотанковый дрон", "Антидроновое ружьё", "Машина РЭБ", "Аптечка", "Боец", "ПТУР"};
+    public static final int[] PRICES = {1500, 3000, 400, 500, 800, 2000, 2500, 1200, 2500, 600, 1000, 2500};
 
     private static final Map<UUID, Integer> TEAMS = new HashMap<>();
     private static final Map<UUID, Integer> MONEY = new HashMap<>();
@@ -382,6 +382,7 @@ public class Battle {
             case 6 -> new ItemStack(DroneMod.ANTITANK);
             case 7 -> new ItemStack(War.JAMMER);
             case 9 -> new ItemStack(Items.GOLDEN_APPLE);
+            case 11 -> new ItemStack(War.ATGM);
             default -> ItemStack.EMPTY;
         };
         if (!stack.isEmpty()) p.getInventory().offerOrDrop(stack);

@@ -5,6 +5,9 @@ import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.data.*;
 import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.network.listener.ClientPlayPacketListener;
 import net.minecraft.network.packet.Packet;
@@ -24,6 +27,50 @@ public class TargetEntity extends Entity {
     private boolean dead;
     private double cx, cy, cz; // центр круга разведчика
     private boolean hasCenter;
+    int nextMain, nextMg; // перезарядка оружия техники
+    private double tx, ty, tz;
+    private int steps;
+
+    public boolean isVehicle() { return kind() <= 9; }
+
+    // правый клик: сесть в технику
+    @Override
+    public ActionResult interact(PlayerEntity player, Hand hand) {
+        if (!isVehicle() || player.isSneaking() || hasPassengers()) return ActionResult.PASS;
+        if (!getWorld().isClient) {
+            side = Battle.team(player);
+            player.startRiding(this);
+        }
+        return ActionResult.success(getWorld().isClient);
+    }
+
+    @Override
+    public double getMountedHeightOffset() { return getHeight() * 0.85; }
+
+    @Override
+    public float getStepHeight() { return 1.1f; }
+
+    @Override
+    public void updateTrackedPositionAndAngles(double x, double y, double z, float yaw, float pitch,
+                                               int interpolationSteps, boolean interpolate) {
+        tx = x; ty = y; tz = z;
+        steps = 2;
+        setRotation(yaw, pitch);
+    }
+
+    private void drive() {
+        double forward = 0;
+        if (getFirstPassenger() instanceof PlayerEntity p) {
+            forward = MathHelper.clamp(p.forwardSpeed, -0.6f, 1);
+            setYaw(getYaw() - Math.signum(p.sidewaysSpeed) * 3);
+            dataTracker.set(AIM, p.getYaw());
+        }
+        float rad = getYaw() * MathHelper.RADIANS_PER_DEGREE;
+        double speed = forward * Vehicles.SPEED[kind()];
+        Vec3d v = new Vec3d(-MathHelper.sin(rad) * speed, getVelocity().y - 0.08, MathHelper.cos(rad) * speed);
+        move(MovementType.SELF, v);
+        setVelocity(0, isOnGround() ? 0 : v.y, 0);
+    }
 
     public TargetEntity(EntityType<?> type, World world) { super(type, world); }
 
@@ -52,7 +99,15 @@ public class TargetEntity extends Entity {
     @Override
     public void tick() {
         super.tick();
-        if (getWorld().isClient) return;
+        if (getWorld().isClient) {
+            if (steps > 0) {
+                setPosition(getX() + (tx - getX()) / steps, getY() + (ty - getY()) / steps,
+                        getZ() + (tz - getZ()) / steps);
+                steps--;
+            }
+            return;
+        }
+        if (isVehicle()) drive();
         if (kind() == Defs.RECON) {
             if (!hasCenter) {
                 cx = getX();
@@ -64,7 +119,7 @@ public class TargetEntity extends Entity {
             double y = Math.min(cy + 40, getY() + 0.3);
             setYaw((float) (-a * MathHelper.DEGREES_PER_RADIAN));
             setPosition(cx + Math.cos(a) * 10 * Math.min(1, age / 100.0), y, cz + Math.sin(a) * 10 * Math.min(1, age / 100.0));
-        } else if (def().gun() && age % 12 == 0) {
+        } else if (def().gun() && !hasPassengers() && age % 12 == 0) {
             shoot();
         }
     }
@@ -86,6 +141,8 @@ public class TargetEntity extends Entity {
     @Override
     public boolean damage(DamageSource source, float amount) {
         if (getWorld().isClient || dead || isRemoved()) return false;
+        // своё оружие по своей машине не бьёт
+        if (source.getAttacker() != null && hasPassenger(source.getAttacker())) return false;
         // убрать без взрыва: Shift + удар в творческом режиме
         if (source.getAttacker() instanceof PlayerEntity p && p.isCreative() && p.isSneaking()) {
             discard();

@@ -44,7 +44,7 @@ public class Gun {
         Vec3d to = world.raycast(new RaycastContext(from, from.add(dir.multiply(range)),
                 RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, user)).getPos();
         var hit = ProjectileUtil.raycast(user, from, to, new Box(from, to).expand(1),
-                e -> !e.isSpectator() && e.canHit(), from.squaredDistanceTo(to));
+                e -> !e.isSpectator() && e.canHit() && e != user.getVehicle(), from.squaredDistanceTo(to));
         if (hit != null) {
             Entity e = hit.getEntity();
             to = hit.getPos();

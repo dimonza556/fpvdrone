@@ -15,6 +15,9 @@ public class WarClient {
         KillFeedHud.init();
         BattleClient.init();
         CombatClient.init();
+        VehicleClient.init();
+        EntityRendererRegistry.register(War.MISSILE_ENTITY,
+                net.minecraft.client.render.entity.FlyingItemEntityRenderer::new);
         BlockRenderLayerMap.INSTANCE.putBlock(War.WIRE_BLOCK, RenderLayer.getCutout());
         EntityRendererRegistry.register(War.SOLDIER, SoldierRenderer::new);
         EntityRendererRegistry.register(War.TARGET, TargetRenderer::new);

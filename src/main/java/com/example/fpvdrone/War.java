@@ -44,7 +44,7 @@ public class War {
                 .builder().icon(() -> new ItemStack(TABLET)).displayName(net.minecraft.text.Text.literal("FPV Война"))
                 .entries((context, entries) -> {
                     for (Item i : new Item[]{DroneMod.DRONE, DroneMod.RACER, DroneMod.CARGO, DroneMod.SCOUT,
-                            DroneMod.ANTITANK, DroneMod.BOMBER, JAMMER, DroneMod.HELMET, RIFLE, SNIPER, GRENADE, TABLET, RECON_ITEM, WIRE_ITEM, DroneMod.GATE_ITEM}) entries.add(i);
+                            DroneMod.ANTITANK, DroneMod.BOMBER, JAMMER, ATGM, DroneMod.HELMET, RIFLE, SNIPER, GRENADE, TABLET, RECON_ITEM, WIRE_ITEM, DroneMod.GATE_ITEM}) entries.add(i);
                     PLACEABLE.forEach(entries::add);
                 }).build());
     }
@@ -60,6 +60,11 @@ public class War {
             new SniperItem(new Item.Settings().maxCount(1)));
     public static final Item JAMMER = Registry.register(Registries.ITEM, DroneMod.id("jammer"),
             new JammerItem(new Item.Settings().maxCount(1)));
+    public static final Item ATGM = Registry.register(Registries.ITEM, DroneMod.id("atgm"),
+            new AtgmItem(new Item.Settings().maxCount(1)));
+    public static final EntityType<MissileEntity> MISSILE_ENTITY = Registry.register(Registries.ENTITY_TYPE,
+            DroneMod.id("missile"), FabricEntityTypeBuilder.<MissileEntity>create(SpawnGroup.MISC, MissileEntity::new)
+                    .dimensions(EntityDimensions.fixed(0.3f, 0.3f)).trackRangeChunks(10).trackedUpdateRate(1).build());
     public static final EntityType<TargetEntity> TARGET = Registry.register(Registries.ENTITY_TYPE,
             DroneMod.id("target"), FabricEntityTypeBuilder.<TargetEntity>create(SpawnGroup.MISC, TargetEntity::new)
                     .dimensions(EntityDimensions.changing(1f, 1f)).trackRangeChunks(10).trackedUpdateRate(1).build());
@@ -103,6 +108,7 @@ public class War {
         KillFeed.init();
         Gun.init();
         Combat.init();
+        Vehicles.init();
         Battle.init();
         items();
         FabricDefaultAttributeRegistry.register(SOLDIER, SoldierEntity.attributes());
@@ -111,6 +117,7 @@ public class War {
             g.add(RECON_ITEM);
             g.add(RIFLE);
             g.add(SNIPER);
+            g.add(ATGM);
             g.add(GRENADE);
             g.add(WIRE_ITEM);
         });

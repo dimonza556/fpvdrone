@@ -8,7 +8,9 @@
     "HandMixin",
     "CrosshairMixin",
     "TiltMixin",
-    "ScopeMixin"
+    "ScopeMixin",
+    "VehicleMixin",
+    "ThermalColorMixin"
   ],
   "injectors": {
     "defaultRequire": 1
