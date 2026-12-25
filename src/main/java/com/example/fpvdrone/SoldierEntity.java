@@ -13,7 +13,6 @@ import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.PathAwareEntity;
 import net.minecraft.nbt.NbtCompound;
-import net.minecraft.sound.SoundEvents;
 import net.minecraft.world.World;
 import net.minecraft.entity.ai.NoPenaltyTargeting;
 import net.minecraft.entity.player.PlayerEntity;
@@ -298,12 +297,16 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         // новая цель или пропадала из виду: около секунды на реакцию, снайперу дольше
         if (target != aimed || age - lastSeen > 20) {
             aimed = target;
-            readyAt = age + 16 + random.nextInt(12) + (r == 2 ? 20 : 0);
+            readyAt = age + new int[]{26, 16, 8}[Combat.skill] + random.nextInt(12) + (r == 2 ? 20 : 0);
         }
         lastSeen = age;
         if (age < readyAt || age < nextShot || r != 2 && distanceTo(target) > 28) return;
         nextShot = age + new int[]{30, 10, 80, 90, 40}[r] + random.nextInt(8);
-        playSound(SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST, 1.5f, r == 2 ? 0.8f : 1.4f);
+        playSound(r == 2 ? Combat.SNIPER_SHOT : Combat.RIFLE_SHOT, 1.5f, r == 4 ? 1.4f : 1f);
+        if (getWorld() instanceof net.minecraft.server.world.ServerWorld sw) {
+            Vec3d m = getEyePos().add(getRotationVec(1).multiply(0.9)).add(0, -0.3, 0);
+            sw.spawnParticles(net.minecraft.particle.ParticleTypes.SMALL_FLAME, m.x, m.y, m.z, 3, 0.04, 0.04, 0.04, 0.01);
+        }
         if (r == 3) { // гранатомёт ложится рядом, а не точно в цель
             getWorld().createExplosion(this, target.getX() + random.nextGaussian() * 2, target.getY(),
                     target.getZ() + random.nextGaussian() * 2, 1.8f, false, World.ExplosionSourceType.NONE);
@@ -314,6 +317,7 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         boolean moving = target instanceof PlayerEntity p ? Gun.movement(p) > 0.3f
                 : target.getVelocity().horizontalLengthSquared() > 0.003;
         if (moving) chance *= 0.5f;
+        chance *= new float[]{0.6f, 1f, 1.5f}[Combat.skill];
         if (random.nextFloat() < chance)
             target.damage(getDamageSources().mobAttack(this), new float[]{3, 2, 10, 0, 2}[r]);
     }

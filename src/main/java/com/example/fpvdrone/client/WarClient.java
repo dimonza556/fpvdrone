@@ -14,6 +14,7 @@ public class WarClient {
     static void init() {
         KillFeedHud.init();
         BattleClient.init();
+        CombatClient.init();
         BlockRenderLayerMap.INSTANCE.putBlock(War.WIRE_BLOCK, RenderLayer.getCutout());
         EntityRendererRegistry.register(War.SOLDIER, SoldierRenderer::new);
         EntityRendererRegistry.register(War.TARGET, TargetRenderer::new);

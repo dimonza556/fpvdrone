@@ -1,6 +1,7 @@
 package com.example.fpvdrone.client;
 
 import com.example.fpvdrone.Battle;
+import com.example.fpvdrone.Combat;
 import com.example.fpvdrone.Defs;
 import com.example.fpvdrone.SoldierEntity;
 import net.minecraft.registry.tag.BlockTags;
@@ -40,7 +41,7 @@ public class PlanScreen extends Screen {
     private int cx, cz, left, top, cell;
     private int[] from;
     private static boolean strategy, maps;
-    private static int lastMap;
+    private static int lastMap, skill = 1;
     private final Set<Integer> selected = new HashSet<>();
 
     public PlanScreen() { super(Text.literal("Планшет командира")); }
@@ -90,6 +91,13 @@ public class PlanScreen extends Screen {
             button("Выбрать всех", 2, () -> mine().forEach(e -> selected.add(e.getId())));
             button("Стоять", 3, () -> order(Battle.HOLD, cx, cz));
             button("За мной", 4, () -> order(Battle.FOLLOW, cx, cz));
+            button("Боты: " + new String[]{"лёгкие", "средние", "сложные"}[skill], 1, () -> {
+                skill = (skill + 1) % 3;
+                var out = PacketByteBufs.create();
+                out.writeInt(skill);
+                ClientPlayNetworking.send(Combat.SKILL, out);
+                clearAndInit();
+            });
             button("Бой с ботом", 6, () -> battle(true));
             button("Бой с человеком", 7, () -> battle(false));
             button("Сменить сторону", 8, () -> ClientPlayNetworking.send(Battle.SIDE, PacketByteBufs.create()));

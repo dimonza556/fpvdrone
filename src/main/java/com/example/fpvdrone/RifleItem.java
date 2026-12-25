@@ -5,7 +5,6 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.TypedActionResult;
@@ -31,8 +30,8 @@ public class RifleItem extends Item {
             Gun.fire(server, user, Math.min(heat, 10) * 0.6f, spread, 64, 5);
             nbt.putFloat("Heat", heat + 1);
             nbt.putLong("Last", now);
-            world.playSound(null, user.getBlockPos(), SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST,
-                    SoundCategory.PLAYERS, 1.5f, 1.3f);
+            world.playSound(null, user.getBlockPos(), Combat.RIFLE_SHOT,
+                    SoundCategory.PLAYERS, 1.5f, 0.95f + world.random.nextFloat() * 0.1f);
             if (shots >= 30) {
                 shots = 0;
                 user.getItemCooldownManager().set(this, 50);

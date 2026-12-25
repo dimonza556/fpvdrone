@@ -5,7 +5,6 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.TypedActionResult;
@@ -25,7 +24,7 @@ public class SniperItem extends Item {
             float spread = (user.isSneaking() ? 0 : 6) + Gun.movement(user) * 5;
             if (!user.isOnGround()) spread += 12;
             Gun.fire(server, user, 0, spread, 160, 24);
-            world.playSound(null, user.getBlockPos(), SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST,
+            world.playSound(null, user.getBlockPos(), Combat.SNIPER_SHOT,
                     SoundCategory.PLAYERS, 2f, 0.6f);
             int cooldown = 30;
             if (shots >= 5) {

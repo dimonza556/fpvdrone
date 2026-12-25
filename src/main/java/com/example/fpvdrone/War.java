@@ -100,6 +100,7 @@ public class War {
     static void init() {
         KillFeed.init();
         Gun.init();
+        Combat.init();
         Battle.init();
         items();
         FabricDefaultAttributeRegistry.register(SOLDIER, SoldierEntity.attributes());
