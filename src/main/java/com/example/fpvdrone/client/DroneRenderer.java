@@ -21,11 +21,11 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
     public void render(DroneEntity e, float yaw, float delta, MatrixStack m, VertexConsumerProvider v, int light) {
         m.push();
         m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
-        float k = new float[]{1.1f, 0.9f, 1.6f, 1.15f, 2.6f}[e.kind()];
+        float k = new float[]{1.1f, 0.9f, 1.6f, 1.15f, 2.6f, 1.7f}[e.kind()];
         m.scale(k, k, k);
         // цвет метки зависит от типа дрона
         Block accent = new Block[]{Blocks.YELLOW_CONCRETE, Blocks.ORANGE_CONCRETE,
-                Blocks.BROWN_CONCRETE, Blocks.LIME_CONCRETE, Blocks.RED_CONCRETE}[e.kind()];
+                Blocks.BROWN_CONCRETE, Blocks.LIME_CONCRETE, Blocks.RED_CONCRETE, Blocks.PURPLE_CONCRETE}[e.kind()];
         for (Defs.Box b : Defs.DRONE)
             box(m, v, light, b.block() == Blocks.YELLOW_CONCRETE ? accent : b.block(),
                     b.x(), b.y(), b.z(), b.w(), b.h(), b.l());
@@ -34,6 +34,8 @@ public class DroneRenderer extends EntityRenderer<DroneEntity> {
             box(m, v, light, Blocks.GREEN_CONCRETE, 0, -0.04f, 0, 0.14f, 0.12f, 0.36f);
             box(m, v, light, Blocks.RED_CONCRETE, 0, -0.02f, 0.21f, 0.08f, 0.08f, 0.08f);
         }
+        if (e.kind() == 5) for (int i = -1; i <= 1; i++) // гранаты под брюхом
+            box(m, v, light, Blocks.GREEN_CONCRETE, i * 0.09f, -0.04f, 0, 0.07f, 0.09f, 0.07f);
         // винты
         float spin = (e.age + delta) * 97;
         for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2) {

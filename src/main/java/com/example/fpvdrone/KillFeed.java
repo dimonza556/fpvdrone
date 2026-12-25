@@ -39,6 +39,7 @@ public class KillFeed {
             weapon = p.getMainHandStack().isOf(War.RIFLE) ? "автомат"
                     : p.getMainHandStack().isOf(War.SNIPER) ? "снайперка" : "рукопашная";
 
+        Battle.reward(killer, victim);
         Battle.death(victim);
         for (ServerPlayerEntity player : world.getPlayers()) {
             var out = PacketByteBufs.create();

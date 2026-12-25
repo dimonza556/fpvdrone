@@ -33,7 +33,7 @@ import java.util.UUID;
 public class DroneEntity extends Entity {
     private static final double ACCEL = 0.04;      // тяга: максимум около 1 блока за тик
 
-    // 0 обычный, 1 гоночный, 2 грузовой, 3 разведчик, 4 противотанковый
+    // 0 обычный, 1 гоночный, 2 грузовой, 3 разведчик, 4 противотанковый, 5 бомбардир
     private static final TrackedData<Integer> KIND =
             DataTracker.registerData(DroneEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private final SimpleInventory cargo = new SimpleInventory(27);
@@ -48,7 +48,7 @@ public class DroneEntity extends Entity {
         return !getWorld().getEntitiesByClass(TargetEntity.class, getBoundingBox().expand(48, 80, 48),
                 t -> t.kind() == Defs.RECON).isEmpty();
     }
-    private double accel() { return new double[]{ACCEL, 0.055, 0.025, ACCEL, 0.012}[kind()]; }
+    private double accel() { return new double[]{ACCEL, 0.055, 0.025, ACCEL, 0.012, 0.03}[kind()]; }
 
     @Override
     public EntityDimensions getDimensions(EntityPose pose) {
@@ -62,6 +62,31 @@ public class DroneEntity extends Entity {
     }
 
     private UUID owner;
+    private int jammed, bombs = 6, nextBomb;
+
+    public void jam(int time) { jammed = time; }
+
+    // бомбардир сбрасывает гранаты вниз
+    public void drop(PlayerEntity pilot) {
+        if (age < nextBomb || jammed > 0) return;
+        if (bombs <= 0) {
+            pilot.sendMessage(Text.literal("Гранаты кончились"), true);
+            return;
+        }
+        nextBomb = age + 20;
+        bombs--;
+        GrenadeEntity g = new GrenadeEntity(pilot, getWorld());
+        g.setPosition(getX(), getY() - 0.4, getZ());
+        g.setVelocity(getVelocity().x, -0.2, getVelocity().z);
+        getWorld().spawnEntity(g);
+        pilot.sendMessage(Text.literal("Гранаты: " + bombs + " / 6"), true);
+    }
+
+    // вражеская машина РЭБ рядом глушит управление
+    private boolean nearEw(PlayerEntity p) {
+        return !getWorld().getEntitiesByClass(TargetEntity.class, getBoundingBox().expand(24),
+                t -> t.kind() == 9 && t.side() != Battle.team(p)).isEmpty();
+    }
     private float forward, strafe, up;
     private int idle = 100;
     public boolean isFlying() { return idle <= 5; }
@@ -101,6 +126,13 @@ public class DroneEntity extends Entity {
         boolean flying = ++idle <= 5;
         if (!flying) forward = strafe = up = 0;
         if (flying && age % 5 == 0) scare();
+        PlayerEntity pilot = owner == null ? null : getWorld().getPlayerByUuid(owner);
+        if (age % 5 == 0 && pilot != null && nearEw(pilot)) jammed = Math.max(jammed, 10);
+        if (jammed > 0) {
+            jammed--;
+            forward = strafe = up = 0;
+            if (pilot != null) pilot.sendMessage(Text.literal("СИГНАЛ ПОДАВЛЕН"), true);
+        }
 
         // Инерция: тяга только добавляется к скорости, поворот не меняет направление полёта
         float rad = getYaw() * MathHelper.RADIANS_PER_DEGREE;
@@ -113,6 +145,7 @@ public class DroneEntity extends Entity {
         if (thrust.lengthSquared() > 1) thrust = thrust.normalize();
         Vec3d v = getVelocity().multiply(flying ? 0.96 : 0.8).add(thrust.multiply(accel()));
         if (acro && flying) v = v.add(0, -0.015, 0);
+        if (jammed > 0) v = v.add(0, -0.03, 0);
 
         PlayerEntity p = owner == null ? null : getWorld().getPlayerByUuid(owner);
         if (p != null) {
@@ -214,7 +247,7 @@ public class DroneEntity extends Entity {
     @Override
     protected void readCustomDataFromNbt(NbtCompound nbt) {
         if (nbt.containsUuid("Owner")) owner = nbt.getUuid("Owner");
-        setKind(MathHelper.clamp(nbt.getInt("Kind"), 0, 4));
+        setKind(MathHelper.clamp(nbt.getInt("Kind"), 0, 5));
         cargo.readNbtList(nbt.getList("Cargo", 10));
     }
 

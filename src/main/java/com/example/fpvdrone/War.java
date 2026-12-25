@@ -44,7 +44,7 @@ public class War {
                 .builder().icon(() -> new ItemStack(TABLET)).displayName(net.minecraft.text.Text.literal("FPV Война"))
                 .entries((context, entries) -> {
                     for (Item i : new Item[]{DroneMod.DRONE, DroneMod.RACER, DroneMod.CARGO, DroneMod.SCOUT,
-                            DroneMod.ANTITANK, DroneMod.HELMET, RIFLE, SNIPER, GRENADE, TABLET, RECON_ITEM, WIRE_ITEM, DroneMod.GATE_ITEM}) entries.add(i);
+                            DroneMod.ANTITANK, DroneMod.BOMBER, JAMMER, DroneMod.HELMET, RIFLE, SNIPER, GRENADE, TABLET, RECON_ITEM, WIRE_ITEM, DroneMod.GATE_ITEM}) entries.add(i);
                     PLACEABLE.forEach(entries::add);
                 }).build());
     }
@@ -58,6 +58,8 @@ public class War {
                     .dimensions(EntityDimensions.fixed(0.25f, 0.25f)).trackRangeChunks(4).trackedUpdateRate(10).build());
     public static final Item SNIPER = Registry.register(Registries.ITEM, DroneMod.id("sniper"),
             new SniperItem(new Item.Settings().maxCount(1)));
+    public static final Item JAMMER = Registry.register(Registries.ITEM, DroneMod.id("jammer"),
+            new JammerItem(new Item.Settings().maxCount(1)));
     public static final EntityType<TargetEntity> TARGET = Registry.register(Registries.ENTITY_TYPE,
             DroneMod.id("target"), FabricEntityTypeBuilder.<TargetEntity>create(SpawnGroup.MISC, TargetEntity::new)
                     .dimensions(EntityDimensions.changing(1f, 1f)).trackRangeChunks(10).trackedUpdateRate(1).build());

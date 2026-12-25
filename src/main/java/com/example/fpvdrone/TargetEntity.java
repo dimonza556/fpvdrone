@@ -34,6 +34,7 @@ public class TargetEntity extends Entity {
     }
 
     public int kind() { return dataTracker.get(KIND); }
+    public int side() { return side; }
     public float aim() { return dataTracker.get(AIM); }
     public Defs.Obj def() { return Defs.OBJECTS[kind()]; }
 

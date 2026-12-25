@@ -32,7 +32,7 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
             DataTracker.registerData(SoldierEntity.class, TrackedDataHandlerRegistry.INTEGER);
     private int nextShot;
     private LivingEntity aimed; // в кого целится
-    private int readyAt, lastSeen;
+    private int readyAt, lastSeen, nextGrenade;
     private boolean follow;
     private BlockPos order;
 
@@ -87,6 +87,7 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         goalSelector.add(0, new TakeCoverGoal());
         goalSelector.add(1, new RetreatGoal());
         goalSelector.add(1, new OrderGoal());
+        goalSelector.add(2, new MedicGoal());
         goalSelector.add(2, new CombatGoal());
         goalSelector.add(3, new FollowGoal());
         goalSelector.add(5, new LookAroundGoal(this));
@@ -116,7 +117,7 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
 
     // бой: держит дистанцию, смещается вбок, ищет позицию, если цель не видна
     private class CombatGoal extends Goal {
-        private int strafe = 1;
+        private int strafe = 1, unseen, flankUntil, nextFlank;
 
         CombatGoal() { setControls(EnumSet.of(Goal.Control.MOVE, Goal.Control.LOOK)); }
 
@@ -136,6 +137,22 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
             getLookControl().lookAt(t, 12, 12);
             boolean sees = canSee(t);
             double range = role() == 2 ? 40 : 20;
+            unseen = sees ? 0 : unseen + 1;
+            // засел за укрытием: кидаем гранату
+            if (role() == 0 && unseen > 25 && age >= nextGrenade && distanceTo(t) > 6 && distanceTo(t) < 22) throwGrenade(t);
+            // каждый третий обходит с фланга
+            if (sees && role() != 2 && getId() % 3 == 0 && distanceTo(t) > 12 && age >= nextFlank) {
+                Vec3d to = t.getPos().subtract(getPos()).multiply(1, 0, 1).normalize();
+                Vec3d spot = t.getPos().add(new Vec3d(-to.z, 0, to.x).multiply(getId() % 2 == 0 ? 10 : -10))
+                        .subtract(to.multiply(6));
+                getNavigation().startMovingTo(spot.x, spot.y, spot.z, 1.3);
+                flankUntil = age + 60;
+                nextFlank = age + 300;
+            }
+            if (age < flankUntil && !getNavigation().isIdle()) {
+                if (sees) attack(t, 1);
+                return;
+            }
             if (!sees || distanceTo(t) > range) {
                 if (age % 10 == 0) getNavigation().startMovingTo(t, 1.3);
             } else {
@@ -149,6 +166,55 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         }
     }
 
+    private void throwGrenade(LivingEntity t) {
+        nextGrenade = age + 300;
+        if (!getWorld().getEntitiesByClass(SoldierEntity.class, t.getBoundingBox().expand(5),
+                o -> o.side() == side()).isEmpty()) return; // своих не подрываем
+        GrenadeEntity g = new GrenadeEntity(this, getWorld());
+        double dx = t.getX() - getX(), dz = t.getZ() - getZ();
+        g.setVelocity(dx, t.getY() - getEyeY() + Math.hypot(dx, dz) * 0.35, dz, 0.85f, 5);
+        getWorld().spawnEntity(g);
+    }
+
+    private SoldierEntity closestMedic() {
+        return getWorld().getEntitiesByClass(SoldierEntity.class, getBoundingBox().expand(24),
+                        o -> o != this && o.isAlive() && o.side() == side() && o.role() == 4).stream()
+                .min(java.util.Comparator.comparingDouble(this::squaredDistanceTo)).orElse(null);
+    }
+
+    // медик бежит к раненому и лечит
+    private class MedicGoal extends Goal {
+        private SoldierEntity patient;
+        private int cooldown;
+
+        MedicGoal() { setControls(EnumSet.of(Goal.Control.MOVE)); }
+
+        @Override
+        public boolean canStart() {
+            if (role() != 4 || age < cooldown) return false;
+            patient = getWorld().getEntitiesByClass(SoldierEntity.class, getBoundingBox().expand(20),
+                            o -> o != SoldierEntity.this && o.isAlive() && o.side() == side() && o.getHealth() < 14).stream()
+                    .min(java.util.Comparator.comparingDouble(SoldierEntity.this::squaredDistanceTo)).orElse(null);
+            return patient != null;
+        }
+
+        @Override
+        public boolean shouldContinue() { return patient.isAlive() && patient.getHealth() < 18 && age >= cooldown; }
+
+        @Override
+        public boolean shouldRunEveryTick() { return true; }
+
+        @Override
+        public void tick() {
+            if (squaredDistanceTo(patient) > 6) {
+                if (age % 10 == 0) getNavigation().startMovingTo(patient, 1.3);
+            } else {
+                patient.heal(8);
+                cooldown = age + 40;
+            }
+        }
+    }
+
     // тяжело ранен: отбегает от противника и отлёживается
     private class RetreatGoal extends Goal {
         private int cooldown;
@@ -158,7 +224,13 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
         @Override
         public boolean canStart() {
             if (age < cooldown || getHealth() > 7 || getTarget() == null) return false;
-            Vec3d away = NoPenaltyTargeting.findFrom(SoldierEntity.this, 16, 7, getTarget().getPos());
+            SoldierEntity medic = role() == 4 ? null : closestMedic();
+            if (medic != null) {
+                for (var p : getWorld().getPlayers()) if (Battle.team(p) == side() && squaredDistanceTo(p) < 256)
+                    p.sendMessage(Text.literal("Боец: «Медика!»"), true);
+            }
+            Vec3d away = medic != null ? medic.getPos()
+                    : NoPenaltyTargeting.findFrom(SoldierEntity.this, 16, 7, getTarget().getPos());
             return away != null && getNavigation().startMovingTo(away.x, away.y, away.z, 1.5);
         }
 
@@ -207,7 +279,13 @@ public class SoldierEntity extends PathAwareEntity implements RangedAttackMob {
 
         @Override
         public void tick() {
-            if (age % 10 == 0) getNavigation().startMovingTo(leader, 1.2);
+            if (age % 10 != 0) return;
+            float yaw = leader.getYaw() * net.minecraft.util.math.MathHelper.RADIANS_PER_DEGREE;
+            Vec3d look = new Vec3d(-Math.sin(yaw), 0, Math.cos(yaw)), right = new Vec3d(-look.z, 0, look.x);
+            int slot = getId() % 6;
+            Vec3d spot = leader.getPos().subtract(look.multiply(2 + slot / 2 * 2))
+                    .add(right.multiply((slot % 2 == 0 ? 1 : -1) * (2 + slot / 2)));
+            if (squaredDistanceTo(spot) > 4) getNavigation().startMovingTo(spot.x, spot.y, spot.z, 1.3);
         }
     }
 

@@ -41,7 +41,7 @@ public class PlanScreen extends Screen {
     private int cx, cz, left, top, cell;
     private int[] from;
     private static boolean strategy, maps;
-    private static int lastMap, skill = 1;
+    private static int lastMap, skill = 1, mode;
     private final Set<Integer> selected = new HashSet<>();
 
     public PlanScreen() { super(Text.literal("Планшет командира")); }
@@ -98,6 +98,10 @@ public class PlanScreen extends Screen {
                 ClientPlayNetworking.send(Combat.SKILL, out);
                 clearAndInit();
             });
+            button("Режим: " + Battle.MODES[mode], 5, () -> {
+                mode = (mode + 1) % Battle.MODES.length;
+                clearAndInit();
+            });
             button("Бой с ботом", 6, () -> battle(true));
             button("Бой с человеком", 7, () -> battle(false));
             button("Сменить сторону", 8, () -> ClientPlayNetworking.send(Battle.SIDE, PacketByteBufs.create()));
@@ -149,6 +153,7 @@ public class PlanScreen extends Screen {
         out.writeBoolean(bot);
         out.writeInt(x);
         out.writeInt(z);
+        out.writeInt(mode);
         ClientPlayNetworking.send(Battle.START, out);
         close();
     }
